@@ -115,14 +115,39 @@ db.exec(`
     played_at TEXT NOT NULL,
     FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS artist_aliases (
+    artist_id TEXT NOT NULL,
+    alias TEXT NOT NULL,
+    normalized_alias TEXT NOT NULL,
+    PRIMARY KEY (artist_id, normalized_alias),
+    FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS track_artists (
+    track_id TEXT NOT NULL,
+    artist_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'primary',
+    PRIMARY KEY (track_id, artist_id, role),
+    FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
+  );
 `);
 
 // Safe migrations for existing sonicwave.db files
 const migrations = [
   'ALTER TABLE artists ADD COLUMN artwork_url TEXT',
+  'ALTER TABLE artists ADD COLUMN canonical_key TEXT',
+  'ALTER TABLE artists ADD COLUMN external_provider TEXT',
+  'ALTER TABLE artists ADD COLUMN external_id TEXT',
   'ALTER TABLE albums ADD COLUMN artwork_url TEXT',
+  'ALTER TABLE albums ADD COLUMN external_provider TEXT',
+  'ALTER TABLE albums ADD COLUMN external_id TEXT',
+  "ALTER TABLE albums ADD COLUMN album_type TEXT DEFAULT 'Album'",
   'ALTER TABLE tracks ADD COLUMN artwork_url TEXT',
   'ALTER TABLE tracks ADD COLUMN external_audio_url TEXT',
+  'ALTER TABLE tracks ADD COLUMN external_provider TEXT',
+  'ALTER TABLE tracks ADD COLUMN external_id TEXT',
+  'ALTER TABLE tracks ADD COLUMN release_date TEXT',
   'ALTER TABLE play_history ADD COLUMN client_id TEXT',
 ];
 for (const sql of migrations) {

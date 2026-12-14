@@ -13,6 +13,8 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { generateTrackWav, streamWavWithRange, type AudioTrackSpec } from './audio.ts';
+import { syncCatalogueForQuery } from './catalogSync.ts';
+import { scoreArtistMatch, scoreTextMatch } from './searchEngine.ts';
 
 seedDatabase();
 
@@ -717,7 +719,7 @@ app.post('/api/assistant', optionalAuth, async (req: AuthenticatedRequest, res) 
       .replace(/\s+/g, ' ')
       .trim();
     if (cleanedQuery.length >= 2) {
-      await searchItunesAndSync(cleanedQuery);
+      await syncCatalogueForQuery(cleanedQuery);
     }
   }
 
@@ -813,12 +815,56 @@ app.post('/api/assistant', optionalAuth, async (req: AuthenticatedRequest, res) 
   res.json({ reply, tracks, createdPlaylist });
 });
 
+app.get('/api/suggest', (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2) {
+    res.json({ artists: [], tracks: [] });
+    return;
+  }
+
+  const allArtists = db.prepare('SELECT * FROM artists').all() as any[];
+  const aliasRows = db.prepare('SELECT artist_id, alias FROM artist_aliases').all() as {
+    artist_id: string;
+    alias: string;
+  }[];
+  const aliasMap = new Map<string, string[]>();
+  for (const r of aliasRows) {
+    const list = aliasMap.get(r.artist_id) || [];
+    list.push(r.alias);
+    aliasMap.set(r.artist_id, list);
+  }
+
+  const matchedArtists = allArtists
+    .map((a) => ({
+      row: a,
+      score: scoreArtistMatch(q, a.name, aliasMap.get(a.id) || []),
+    }))
+    .filter((x) => x.score >= 600)
+    .sort((a, b) => b.score - a.score || b.row.monthly_listeners - a.row.monthly_listeners)
+    .slice(0, 4)
+    .map((x) => hydrateArtists([x.row])[0]);
+
+  const candidateTracks = db
+    .prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 250`)
+    .all() as any[];
+  const matchedTracks = candidateTracks
+    .map((t) => ({ row: t, score: scoreTextMatch(q, t.title) }))
+    .filter((x) => x.score >= 320)
+    .sort((a, b) => b.score - a.score || b.row.play_count - a.row.play_count)
+    .slice(0, 5)
+    .map((x) => hydrateTracks([x.row])[0]);
+
+  res.json({ artists: matchedArtists, tracks: matchedTracks });
+});
+
 app.get('/api/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const genre = typeof req.query.genre === 'string' ? req.query.genre.trim() : '';
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(50, Math.max(10, Number(req.query.limit) || 25));
 
   if (q.length >= 2) {
-    await searchItunesAndSync(q);
+    await syncCatalogueForQuery(q);
   }
 
   const genres = (
@@ -826,109 +872,255 @@ app.get('/api/search', async (req, res) => {
   ).map((g) => g.genre);
 
   const suggestions = [
-    'The Weeknd',
-    'Daft Punk',
+    'Talwiinder',
     'Arijit Singh',
-    'Taylor Swift',
-    'Nova Pulse',
-    'Synthwave',
-    'Deep House',
-    'Lo-Fi Chill',
+    'Shreya Ghoshal',
+    'Diljit Dosanjh',
+    'AP Dhillon',
+    'Karan Aujla',
+    'Anirudh Ravichander',
+    'A.R. Rahman',
   ];
 
   if (!q && !genre) {
     const allTracks = hydrateTracks(
-      db.prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 12`).all()
+      db.prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT ?`).all(limit)
     );
-    res.json({ tracks: allTracks, artists: [], albums: [], playlists: [], genres, suggestions });
+    res.json({
+      tracks: allTracks,
+      artists: [],
+      albums: [],
+      playlists: [],
+      topArtist: null,
+      totalTracks: allTracks.length,
+      totalResults: allTracks.length,
+      page: 1,
+      hasMore: false,
+      genres,
+      suggestions,
+    });
     return;
   }
 
-  const likePattern = `%${q}%`;
-
-  let tracks: any[] = [];
   if (genre && !q) {
-    tracks = hydrateTracks(
+    const genreTracks = hydrateTracks(
       db
-        .prepare(`${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`)
+        .prepare(`${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) ORDER BY t.play_count DESC`)
         .all(genre)
     );
-  } else if (genre && q) {
-    tracks = hydrateTracks(
-      db
-        .prepare(
-          `${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) AND (LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?)) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`
-        )
-        .all(genre, likePattern, likePattern, likePattern)
+    const start = (page - 1) * limit;
+    const pagedTracks = genreTracks.slice(start, start + limit);
+    const genreArtists = hydrateArtists(
+      db.prepare('SELECT * FROM artists WHERE LOWER(genre) = LOWER(?) ORDER BY monthly_listeners DESC').all(genre)
     );
-  } else {
-    tracks = hydrateTracks(
-      db
-        .prepare(
-          `${TRACK_SELECT} WHERE LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`
-        )
-        .all(likePattern, likePattern, likePattern, likePattern)
+    const genreAlbums = hydrateAlbums(
+      db.prepare(`${ALBUM_SELECT} WHERE LOWER(al.genre) = LOWER(?)`).all(genre)
     );
+    res.json({
+      tracks: pagedTracks,
+      artists: genreArtists,
+      albums: genreAlbums,
+      playlists: [],
+      topArtist: null,
+      totalTracks: genreTracks.length,
+      totalResults: genreTracks.length + genreArtists.length + genreAlbums.length,
+      page,
+      hasMore: start + limit < genreTracks.length,
+      genres,
+      suggestions,
+    });
+    return;
   }
 
-  const fullTracks = tracks.filter((t) => t.duration > 35);
-  if (fullTracks.length > 0) {
-    tracks = fullTracks;
+  // 1. Rank Artists using exact, alias, phonetic & fuzzy matching
+  const allArtists = db.prepare('SELECT * FROM artists').all() as any[];
+  const aliasRows = db.prepare('SELECT artist_id, alias FROM artist_aliases').all() as {
+    artist_id: string;
+    alias: string;
+  }[];
+  const aliasMap = new Map<string, string[]>();
+  for (const r of aliasRows) {
+    const list = aliasMap.get(r.artist_id) || [];
+    list.push(r.alias);
+    aliasMap.set(r.artist_id, list);
   }
 
-  const artists = q
-    ? hydrateArtists(
-        db
-          .prepare(
-            'SELECT * FROM artists WHERE LOWER(name) LIKE LOWER(?) OR LOWER(genre) LIKE LOWER(?) ORDER BY monthly_listeners DESC'
-          )
-          .all(likePattern, likePattern)
+  const scoredArtists = allArtists
+    .map((a) => ({
+      row: a,
+      score: scoreArtistMatch(q, a.name, aliasMap.get(a.id) || []),
+    }))
+    .filter((x) => x.score >= 600)
+    .sort((a, b) => b.score - a.score || b.row.monthly_listeners - a.row.monthly_listeners);
+
+  const artists = scoredArtists.slice(0, 12).map((x) => hydrateArtists([x.row])[0]);
+  const matchingArtistScoreMap = new Map<string, number>();
+  for (const sa of scoredArtists) {
+    matchingArtistScoreMap.set(sa.row.id, sa.score);
+  }
+
+  // 2. Get track_artists links for matching artists (primary + featured collaborations)
+  const matchingArtistIds = scoredArtists.map((sa) => sa.row.id);
+  const trackRoleMap = new Map<string, { artistScore: number; role: string }>();
+  if (matchingArtistIds.length > 0) {
+    const placeholders = matchingArtistIds.map(() => '?').join(',');
+    const linkRows = db
+      .prepare(`SELECT track_id, artist_id, role FROM track_artists WHERE artist_id IN (${placeholders})`)
+      .all(...matchingArtistIds) as { track_id: string; artist_id: string; role: string }[];
+    for (const lr of linkRows) {
+      const aScore = matchingArtistScoreMap.get(lr.artist_id) || 0;
+      const prev = trackRoleMap.get(lr.track_id);
+      if (!prev || aScore > prev.artistScore) {
+        trackRoleMap.set(lr.track_id, { artistScore: aScore, role: lr.role });
+      }
+    }
+  }
+
+  // 3. Score & Rank Tracks strictly (never return unrelated partial substring noise)
+  const allTracksRaw = db.prepare(`${TRACK_SELECT}`).all() as any[];
+  const scoredTracks = allTracksRaw
+    .map((t) => {
+      let score = 0;
+      const directArtistScore = matchingArtistScoreMap.get(t.artist_id);
+      const linkInfo = trackRoleMap.get(t.id);
+
+      if (directArtistScore) {
+        score = directArtistScore + 200; // Songs by matching artist
+      } else if (linkInfo) {
+        score = linkInfo.artistScore + (linkInfo.role === 'primary' ? 180 : 120); // Collaborations
+      } else {
+        const titleScore = scoreTextMatch(q, t.title);
+        const albumScore = scoreTextMatch(q, t.album_title);
+        score = Math.max(titleScore, albumScore > 0 ? albumScore - 40 : 0);
+      }
+
+      // Filter by genre if selected
+      if (genre && t.genre.toLowerCase() !== genre.toLowerCase()) {
+        score = 0;
+      }
+      return { row: t, score };
+    })
+    .filter((x) => x.score >= 320)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const aFull = a.row.duration > 35 ? 1 : 0;
+      const bFull = b.row.duration > 35 ? 1 : 0;
+      if (aFull !== bFull) return bFull - aFull;
+      return b.row.play_count - a.row.play_count;
+    });
+
+  const totalTracks = scoredTracks.length;
+  const start = (page - 1) * limit;
+  const tracks = scoredTracks.slice(start, start + limit).map((x) => hydrateTracks([x.row])[0]);
+
+  // 4. Score & Rank Albums
+  const allAlbumsRaw = db.prepare(`${ALBUM_SELECT}`).all() as any[];
+  const albums = allAlbumsRaw
+    .map((al) => {
+      const aScore = matchingArtistScoreMap.get(al.artist_id) || 0;
+      const titleScore = scoreTextMatch(q, al.title);
+      return { row: al, score: Math.max(aScore, titleScore) };
+    })
+    .filter((x) => x.score >= 320)
+    .sort((a, b) => b.score - a.score || b.row.release_year - a.row.release_year)
+    .slice(0, 18)
+    .map((x) => hydrateAlbums([x.row])[0]);
+
+  // 5. Playlists
+  const likePattern = `%${q}%`;
+  const playlists = hydratePlaylists(
+    db
+      .prepare(
+        `${PLAYLIST_SELECT} WHERE p.is_system = 1 AND (LOWER(p.name) LIKE LOWER(?) OR LOWER(p.description) LIKE LOWER(?))`
       )
-    : genre
-      ? hydrateArtists(
-          db.prepare('SELECT * FROM artists WHERE LOWER(genre) = LOWER(?)').all(genre)
+      .all(likePattern, likePattern)
+  );
+
+  // 6. Top Artist Profile Hero (when an artist clearly matches the query)
+  let topArtist: any = null;
+  if (scoredArtists.length > 0 && scoredArtists[0].score >= 650) {
+    const bestArtist = hydrateArtists([scoredArtists[0].row])[0];
+    const artistPrimaryTracks = hydrateTracks(
+      db.prepare(`${TRACK_SELECT} WHERE t.artist_id = ? ORDER BY t.play_count DESC LIMIT 8`).all(bestArtist.id)
+    );
+    const artistCollabs = hydrateTracks(
+      db
+        .prepare(
+          `${TRACK_SELECT}
+           JOIN track_artists ta ON ta.track_id = t.id
+           WHERE ta.artist_id = ? AND t.artist_id != ?
+           ORDER BY t.play_count DESC LIMIT 8`
         )
-      : [];
+        .all(bestArtist.id, bestArtist.id)
+    );
+    const artistAlbums = hydrateAlbums(
+      db.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? ORDER BY al.release_year DESC LIMIT 12`).all(bestArtist.id)
+    );
+    const relatedArtists = hydrateArtists(
+      db
+        .prepare('SELECT * FROM artists WHERE id != ? AND (genre = ? OR language = ?) ORDER BY monthly_listeners DESC LIMIT 6')
+        .all(bestArtist.id, bestArtist.genre, bestArtist.language || 'Hindi')
+    );
+    topArtist = {
+      ...bestArtist,
+      popularTracks: artistPrimaryTracks,
+      collaborations: artistCollabs,
+      albums: artistAlbums,
+      relatedArtists,
+    };
+  }
 
-  const albums = q
-    ? hydrateAlbums(
-        db
-          .prepare(
-            `${ALBUM_SELECT} WHERE LOWER(al.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.genre) LIKE LOWER(?)`
-          )
-          .all(likePattern, likePattern, likePattern)
-      )
-    : genre
-      ? hydrateAlbums(
-          db.prepare(`${ALBUM_SELECT} WHERE LOWER(al.genre) = LOWER(?)`).all(genre)
-        )
-      : [];
-
-  const playlists = q
-    ? hydratePlaylists(
-        db
-          .prepare(
-            `${PLAYLIST_SELECT} WHERE p.is_system = 1 AND (LOWER(p.name) LIKE LOWER(?) OR LOWER(p.description) LIKE LOWER(?))`
-          )
-          .all(likePattern, likePattern)
-      )
-    : [];
-
-  res.json({ tracks, artists, albums, playlists, genres, suggestions });
+  res.json({
+    tracks,
+    artists,
+    albums,
+    playlists,
+    topArtist,
+    totalTracks,
+    totalResults: totalTracks + artists.length + albums.length + playlists.length,
+    page,
+    hasMore: start + limit < totalTracks,
+    genres,
+    suggestions,
+  });
 });
 
-app.get('/api/artists/:id', optionalAuth, (req: AuthenticatedRequest, res) => {
-  const artistRow = db.prepare('SELECT * FROM artists WHERE id = ?').get(req.params.id);
+app.get('/api/artists/:id', optionalAuth, async (req: AuthenticatedRequest, res) => {
+  const artistRow = db.prepare('SELECT * FROM artists WHERE id = ?').get(req.params.id) as any;
   if (!artistRow) {
     res.status(404).json({ error: 'Artist not found' });
     return;
   }
+
+  // Ensure complete catalogue is synced if artist has few tracks locally
+  const localCount = (
+    db.prepare('SELECT COUNT(*) as c FROM tracks WHERE artist_id = ?').get(artistRow.id) as { c: number }
+  ).c;
+  if (localCount < 5) {
+    await syncCatalogueForQuery(artistRow.name);
+  }
+
   const artist = hydrateArtists([artistRow])[0];
   const tracks = hydrateTracks(
     db.prepare(`${TRACK_SELECT} WHERE t.artist_id = ? ORDER BY t.play_count DESC`).all(artist.id)
   );
+  const collaborations = hydrateTracks(
+    db
+      .prepare(
+        `${TRACK_SELECT}
+         JOIN track_artists ta ON ta.track_id = t.id
+         WHERE ta.artist_id = ? AND t.artist_id != ?
+         ORDER BY t.play_count DESC`
+      )
+      .all(artist.id, artist.id)
+  );
   const albums = hydrateAlbums(
     db.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? ORDER BY al.release_year DESC`).all(artist.id)
+  );
+  const relatedArtists = hydrateArtists(
+    db
+      .prepare('SELECT * FROM artists WHERE id != ? AND (genre = ? OR language = ?) ORDER BY monthly_listeners DESC LIMIT 6')
+      .all(artist.id, artist.genre, artistRow.language || 'Hindi')
   );
   let isFollowing = false;
   if (req.user) {
@@ -938,7 +1130,7 @@ app.get('/api/artists/:id', optionalAuth, (req: AuthenticatedRequest, res) => {
         .get(req.user.sub, artist.id)
     );
   }
-  res.json({ artist, tracks, albums, isFollowing });
+  res.json({ artist, tracks, collaborations, albums, relatedArtists, isFollowing });
 });
 
 app.get('/api/albums/:id', optionalAuth, (req: AuthenticatedRequest, res) => {

@@ -18,16 +18,28 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
   const { playTrack } = usePlayer();
   const [artist, setArtist] = useState<Artist | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [collaborations, setCollaborations] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [relatedArtists, setRelatedArtists] = useState<Artist[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showAllTracks, setShowAllTracks] = useState(false);
 
   useEffect(() => {
     setLoading(true);
-    apiFetch<{ artist: Artist; tracks: Track[]; albums: Album[] }>(`/api/artists/${artistId}`)
+    setShowAllTracks(false);
+    apiFetch<{
+      artist: Artist;
+      tracks: Track[];
+      collaborations?: Track[];
+      albums: Album[];
+      relatedArtists?: Artist[];
+    }>(`/api/artists/${artistId}`)
       .then((res) => {
         setArtist(res.artist);
         setTracks(res.tracks);
+        setCollaborations(res.collaborations || []);
         setAlbums(res.albums);
+        setRelatedArtists(res.relatedArtists || []);
       })
       .finally(() => setLoading(false));
   }, [artistId]);
@@ -42,6 +54,7 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
   }
 
   const isFollowing = followedArtistIds.has(artist.id);
+  const visibleTracks = showAllTracks ? tracks : tracks.slice(0, 15);
 
   return (
     <div className="px-4 sm:px-6 md:px-8 py-6 space-y-8 max-w-[1440px] mx-auto">
@@ -65,7 +78,7 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
           </h1>
           <p className="text-sm text-slate-300 max-w-2xl">{artist.bio}</p>
           <div className="text-xs text-slate-400">
-            {formatListeners(artist.monthlyListeners)} monthly listeners
+            {formatListeners(artist.monthlyListeners)} monthly listeners • {tracks.length} songs
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -96,11 +109,24 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
         </div>
       </div>
 
-      {/* Popular Tracks */}
+      {/* Popular & All Songs */}
       <section>
-        <h2 className="font-display text-xl font-bold text-white mb-4">Popular Tracks</h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-display text-xl font-bold text-white">
+            Songs ({tracks.length})
+          </h2>
+          {tracks.length > 15 && (
+            <button
+              type="button"
+              onClick={() => setShowAllTracks((s) => !s)}
+              className="text-xs font-semibold text-purple-300 hover:text-white cursor-pointer"
+            >
+              {showAllTracks ? 'Show Top 15' : `Show All ${tracks.length} Songs`}
+            </button>
+          )}
+        </div>
         <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
-          {tracks.map((track, idx) => (
+          {visibleTracks.map((track, idx) => (
             <TrackRow
               key={track.id}
               track={track}
@@ -112,24 +138,70 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
         </div>
       </section>
 
+      {/* Featured Appearances & Collaborations */}
+      {collaborations.length > 0 && (
+        <section>
+          <h2 className="font-display text-xl font-bold text-white mb-4">
+            Featured & Collaborations ({collaborations.length})
+          </h2>
+          <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
+            {collaborations.map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                queueList={collaborations}
+                onNavigateArtist={(id) => onNavigate({ name: 'artist', id })}
+                onNavigateAlbum={(id) => onNavigate({ name: 'album', id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Discography */}
-      <section>
-        <h2 className="font-display text-xl font-bold text-white mb-4">Discography</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          {albums.map((album) => (
-            <MediaCard
-              key={album.id}
-              id={album.id}
-              title={album.title}
-              subtitle={`${album.releaseYear} • ${album.genre}`}
-              palette={album.palette}
-              artworkUrl={album.artworkUrl}
-              variant="album"
-              onClick={() => onNavigate({ name: 'album', id: album.id })}
-            />
-          ))}
-        </div>
-      </section>
+      {albums.length > 0 && (
+        <section>
+          <h2 className="font-display text-xl font-bold text-white mb-4">
+            Albums & Singles ({albums.length})
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {albums.map((album) => (
+              <MediaCard
+                key={album.id}
+                id={album.id}
+                title={album.title}
+                subtitle={`${album.releaseYear} • ${album.genre}`}
+                palette={album.palette}
+                artworkUrl={album.artworkUrl}
+                variant="album"
+                onClick={() => onNavigate({ name: 'album', id: album.id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Related Artists */}
+      {relatedArtists.length > 0 && (
+        <section className="pb-4">
+          <h2 className="font-display text-xl font-bold text-white mb-4">Related Artists</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+            {relatedArtists.map((ra) => (
+              <MediaCard
+                key={ra.id}
+                id={ra.id}
+                title={ra.name}
+                subtitle={`${formatListeners(ra.monthlyListeners)} listeners`}
+                palette={ra.palette}
+                artworkUrl={ra.artworkUrl}
+                variant="artist"
+                onClick={() => onNavigate({ name: 'artist', id: ra.id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
