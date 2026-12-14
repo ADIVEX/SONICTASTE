@@ -242,36 +242,92 @@ app.post('/api/tracks/:id/play', optionalAuth, (req: AuthenticatedRequest, res) 
 
 async function searchItunesAndSync(term: string): Promise<void> {
   if (!term || term.length < 2) return;
+  const palettes = [
+    '["#8b5cf6","#3b82f6","#17153b"]',
+    '["#06b6d4","#4f46e5","#0b132b"]',
+    '["#a855f7","#ec4899","#23112e"]',
+    '["#3b82f6","#10b981","#0a192f"]',
+  ];
+
+  const upsertArtist = db.prepare(`
+    INSERT INTO artists (id, name, genre, bio, monthly_listeners, verified, palette, artwork_url)
+    VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, artists.artwork_url)
+  `);
+  const upsertAlbum = db.prepare(`
+    INSERT INTO albums (id, title, artist_id, release_year, release_date, genre, is_new_release, is_featured, palette, artwork_url)
+    VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, albums.artwork_url)
+  `);
+  const upsertTrack = db.prepare(`
+    INSERT INTO tracks (id, title, artist_id, album_id, track_number, duration, genre, play_count, is_trending, bpm, musical_key, mood, palette, artwork_url, external_audio_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 120, 60, 'electronic', ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      artwork_url = COALESCE(excluded.artwork_url, tracks.artwork_url),
+      external_audio_url = COALESCE(excluded.external_audio_url, tracks.external_audio_url)
+  `);
+
+  let audiusCount = 0;
+
+  // 1. Query Audius open streaming API FIRST for full-length tracks
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25`;
+    const audiusUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&app_name=SonicWave`;
+    const audiusResp = await fetch(audiusUrl, { signal: AbortSignal.timeout(5000) });
+    if (audiusResp.ok) {
+      const audiusJson = (await audiusResp.json()) as { data?: any[] };
+      for (const tr of (audiusJson.data || []).slice(0, 25)) {
+        if (!tr.id || !tr.title || !tr.user?.name) continue;
+        const duration = Math.round(tr.duration || 0);
+        if (duration <= 35) continue;
+        const artistId = `au-art-${tr.user.id || tr.user.handle}`;
+        const albumId = `au-alb-${tr.id}`;
+        const trackId = `au-trk-${tr.id}`;
+        const art = tr.artwork?.['480x480'] || tr.artwork?.['150x150'] || null;
+        const streamUrl =
+          tr.stream?.url ||
+          `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(tr.id)}/stream?app_name=SonicWave`;
+        const genre = tr.genre || 'Electronic';
+        const palette = palettes[audiusCount % palettes.length];
+
+        upsertArtist.run(
+          artistId,
+          tr.user.name,
+          genre,
+          tr.user.bio || `${tr.user.name} on SonicWave`,
+          100000 + (Number(tr.user.follower_count) || 50000),
+          palette,
+          art
+        );
+        upsertAlbum.run(albumId, tr.title, artistId, 2025, '2025-01-01', genre, palette, art);
+        upsertTrack.run(
+          trackId,
+          tr.title,
+          artistId,
+          albumId,
+          1,
+          duration,
+          genre,
+          1000000 + (Number(tr.play_count) || 100000),
+          palette,
+          art,
+          streamUrl
+        );
+        audiusCount++;
+      }
+    }
+  } catch {
+    // ignore Audius timeout
+  }
+
+  // 2. Only fall back to iTunes 30s previews if Audius returned fewer than 3 full-length tracks
+  if (audiusCount >= 3) return;
+
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=15`;
     const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
     if (!resp.ok) return;
     const json = (await resp.json()) as { results?: any[] };
     const items = json.results || [];
-    const palettes = [
-      '["#8b5cf6","#3b82f6","#17153b"]',
-      '["#06b6d4","#4f46e5","#0b132b"]',
-      '["#a855f7","#ec4899","#23112e"]',
-      '["#3b82f6","#10b981","#0a192f"]',
-    ];
-
-    const upsertArtist = db.prepare(`
-      INSERT INTO artists (id, name, genre, bio, monthly_listeners, verified, palette, artwork_url)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, artists.artwork_url)
-    `);
-    const upsertAlbum = db.prepare(`
-      INSERT INTO albums (id, title, artist_id, release_year, release_date, genre, is_new_release, is_featured, palette, artwork_url)
-      VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, albums.artwork_url)
-    `);
-    const upsertTrack = db.prepare(`
-      INSERT INTO tracks (id, title, artist_id, album_id, track_number, duration, genre, play_count, is_trending, bpm, musical_key, mood, palette, artwork_url, external_audio_url)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 120, 60, 'electronic', ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        artwork_url = COALESCE(excluded.artwork_url, tracks.artwork_url),
-        external_audio_url = COALESCE(excluded.external_audio_url, tracks.external_audio_url)
-    `);
 
     for (const item of items) {
       if (!item.trackId || !item.previewUrl || !item.trackName || !item.artistName) continue;
@@ -320,61 +376,6 @@ async function searchItunesAndSync(term: string): Promise<void> {
         artwork,
         previewAudio
       );
-    }
-
-    // Also query Audius open streaming API for full-length tracks
-    try {
-      const audiusUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&app_name=SonicWave`;
-      const audiusResp = await fetch(audiusUrl, { signal: AbortSignal.timeout(4000) });
-      if (audiusResp.ok) {
-        const audiusJson = (await audiusResp.json()) as { data?: any[] };
-        for (const tr of (audiusJson.data || []).slice(0, 20)) {
-          if (!tr.id || !tr.title || !tr.user?.name) continue;
-          const artistId = `au-art-${tr.user.id || tr.user.handle}`;
-          const albumId = `au-alb-${tr.id}`;
-          const trackId = `au-trk-${tr.id}`;
-          const art = tr.artwork?.['480x480'] || tr.artwork?.['150x150'] || null;
-          const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(tr.id)}/stream?app_name=SonicWave`;
-          const genre = tr.genre || 'Electronic';
-          const palette = palettes[0];
-          const duration = Math.max(30, Math.round(tr.duration || 180));
-
-          upsertArtist.run(
-            artistId,
-            tr.user.name,
-            genre,
-            tr.user.bio || `${tr.user.name} on SonicWave`,
-            100000 + (Number(tr.user.follower_count) || 50000),
-            palette,
-            art
-          );
-          upsertAlbum.run(
-            albumId,
-            tr.title,
-            artistId,
-            2025,
-            '2025-01-01',
-            genre,
-            palette,
-            art
-          );
-          upsertTrack.run(
-            trackId,
-            tr.title,
-            artistId,
-            albumId,
-            1,
-            duration,
-            genre,
-            Number(tr.play_count) || 100000,
-            palette,
-            art,
-            streamUrl
-          );
-        }
-      }
-    } catch {
-      // ignore Audius timeout
     }
   } catch {
     // Graceful fallback to local SQLite catalog if offline
@@ -582,6 +583,11 @@ app.get('/api/search', async (req, res) => {
         )
         .all(likePattern, likePattern, likePattern, likePattern)
     );
+  }
+
+  const fullTracks = tracks.filter((t) => t.duration > 35);
+  if (fullTracks.length > 0) {
+    tracks = fullTracks;
   }
 
   const artists = q
