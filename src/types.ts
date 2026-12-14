@@ -15,6 +15,7 @@ export interface Artist {
   verified: boolean;
   palette: string[];
   artworkUrl?: string | null;
+  language?: string;
 }
 
 export interface Album {
@@ -47,6 +48,11 @@ export interface Track {
   palette: string[];
   artworkUrl?: string | null;
   audioUrl: string;
+  language?: string;
+  era?: string;
+  category?: string;
+  moodTags?: string[];
+  isViral?: boolean;
 }
 
 export interface Playlist {

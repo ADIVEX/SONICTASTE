@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword } from './auth.ts';
+import { seedIndianCatalog } from './indianCatalog.ts';
 
 const dbPath = path.join(process.cwd(), 'sonicwave.db');
 export const db = new DatabaseSync(dbPath);
@@ -153,7 +154,8 @@ if (userIdCol && userIdCol.notnull === 1) {
 }
 
 export function seedDatabase() {
-  const existingArtists = db.prepare('SELECT COUNT(*) as count FROM artists').get() as { count: number };
+  seedIndianCatalog(db);
+  const existingArtists = db.prepare("SELECT COUNT(*) as count FROM artists WHERE id LIKE 'art-%'").get() as { count: number };
   if (existingArtists.count > 0) return;
 
   const artists = [

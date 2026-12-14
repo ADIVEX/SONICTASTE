@@ -47,6 +47,11 @@ function hydrateTracks(rows: any[]) {
     palette: parsePalette(r.palette),
     artworkUrl: r.artwork_url || null,
     audioUrl: r.external_audio_url || `/api/audio/${r.id}`,
+    language: r.language || 'Hindi',
+    era: r.era || 'Latest',
+    category: r.category || 'Bollywood',
+    moodTags: typeof r.mood_tags === 'string' ? r.mood_tags.split(',').map((s: string) => s.trim()) : [],
+    isViral: Boolean(r.is_viral),
   }));
 }
 
@@ -515,6 +520,69 @@ app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
     db.prepare(`${ALBUM_SELECT} WHERE al.is_featured = 1 ORDER BY al.release_year DESC, al.title ASC`).all()
   );
 
+  // Dynamic rotation helper so Indian sections stay fresh
+  const rotatePick = <T,>(arr: T[], limit: number): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, limit);
+  };
+
+  const indianTracks = hydrateTracks(
+    db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' OR t.language IS NOT NULL ORDER BY t.play_count DESC`).all()
+  );
+
+  const trendingIndia = rotatePick(
+    indianTracks.filter((t) => t.isTrending || t.playCount > 12000000),
+    8
+  );
+  const top50India = [...indianTracks].sort((a, b) => b.playCount - a.playCount).slice(0, 10);
+  const latestBollywood = rotatePick(
+    indianTracks.filter((t) => t.language === 'Hindi' && t.era === 'Latest'),
+    6
+  );
+  const punjabiHits = rotatePick(
+    indianTracks.filter((t) => t.language === 'Punjabi'),
+    6
+  );
+  const southIndianTrending = rotatePick(
+    indianTracks.filter((t) => ['Tamil', 'Telugu', 'Malayalam', 'Kannada'].includes(t.language)),
+    6
+  );
+  const hindiRomantic = rotatePick(
+    indianTracks.filter((t) => t.language === 'Hindi' && (t.category === 'Romantic' || t.moodTags.includes('Love'))),
+    6
+  );
+  const bollywood90s = rotatePick(
+    indianTracks.filter((t) => t.era === '90s'),
+    6
+  );
+  const nostalgia2000s = rotatePick(
+    indianTracks.filter((t) => t.era === '2000s' || t.moodTags.includes('Nostalgia')),
+    6
+  );
+  const indieIndia = rotatePick(
+    indianTracks.filter((t) => t.era === 'Indie' || t.category === 'Hindi Indie'),
+    6
+  );
+  const devotionalCollection = rotatePick(
+    indianTracks.filter((t) =>
+      ['Devotional', 'Sufi & Qawwali', 'Indian Classical', 'Carnatic', 'Ghazals'].includes(t.category) ||
+      t.moodTags.includes('Spiritual')
+    ),
+    6
+  );
+  const viralReels = rotatePick(
+    indianTracks.filter((t) => t.isViral),
+    6
+  );
+  const oldIsGold = rotatePick(
+    indianTracks.filter((t) => t.era === 'Evergreen'),
+    6
+  );
+
   res.json({
     recentlyPlayed,
     recommendedForYou,
@@ -524,7 +592,225 @@ app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
     recommendedPlaylists,
     newReleases,
     featuredAlbums,
+    trendingIndia,
+    top50India,
+    latestBollywood,
+    punjabiHits,
+    southIndianTrending,
+    hindiRomantic,
+    bollywood90s,
+    nostalgia2000s,
+    indieIndia,
+    devotionalCollection,
+    viralReels,
+    oldIsGold,
   });
+});
+
+// ---------------- INDIAN DISCOVERY: REGIONAL, MOODS & AI ASSISTANT ----------------
+
+app.get('/api/discover/regional', (req, res) => {
+  const language = typeof req.query.language === 'string' ? req.query.language.trim() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+
+  let tracks: any[] = [];
+  if (language) {
+    tracks = hydrateTracks(
+      db
+        .prepare(`${TRACK_SELECT} WHERE LOWER(t.language) = LOWER(?) ORDER BY t.play_count DESC LIMIT 20`)
+        .all(language)
+    );
+  } else if (category) {
+    const likeCat = `%${category}%`;
+    tracks = hydrateTracks(
+      db
+        .prepare(
+          `${TRACK_SELECT} WHERE LOWER(t.category) LIKE LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) ORDER BY t.play_count DESC LIMIT 20`
+        )
+        .all(likeCat, likeCat)
+    );
+  } else {
+    tracks = hydrateTracks(
+      db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY t.play_count DESC LIMIT 24`).all()
+    );
+  }
+
+  const artists = language
+    ? hydrateArtists(
+        db.prepare('SELECT * FROM artists WHERE LOWER(language) = LOWER(?) ORDER BY monthly_listeners DESC').all(language)
+      )
+    : [];
+
+  res.json({ tracks, artists });
+});
+
+app.get('/api/discover/mood', (req, res) => {
+  const mood = typeof req.query.mood === 'string' ? req.query.mood.trim() : 'Love';
+  const likeMood = `%${mood}%`;
+  const tracks = hydrateTracks(
+    db
+      .prepare(
+        `${TRACK_SELECT} WHERE LOWER(t.mood_tags) LIKE LOWER(?) OR LOWER(t.category) LIKE LOWER(?) ORDER BY RANDOM() LIMIT 16`
+      )
+      .all(likeMood, likeMood)
+  );
+  res.json({ mood, tracks });
+});
+
+app.post('/api/assistant', optionalAuth, async (req: AuthenticatedRequest, res) => {
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  if (!prompt) {
+    res.status(400).json({ error: 'Please enter a music request' });
+    return;
+  }
+
+  const lower = prompt.toLowerCase();
+  const wantsPlaylist = /create\s+(a\s+)?playlist|make\s+(a\s+)?playlist/.test(lower);
+
+  const languages = [
+    'Hindi', 'Punjabi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada',
+    'Bengali', 'Marathi', 'Bhojpuri', 'Gujarati', 'Odia', 'Assamese',
+  ];
+  const matchedLanguage = languages.find((l) => lower.includes(l.toLowerCase())) || null;
+
+  let matchedEra: string | null = null;
+  if (/\b90s\b|1990/.test(lower)) matchedEra = '90s';
+  else if (/\b2000s\b|2000/.test(lower)) matchedEra = '2000s';
+  else if (/old|classic|evergreen|retro|golden/.test(lower)) matchedEra = 'Evergreen';
+  else if (/latest|new|recent/.test(lower)) matchedEra = 'Latest';
+  else if (/indie|underrated/.test(lower)) matchedEra = 'Indie';
+
+  const moodMap: [RegExp, string][] = [
+    [/romantic|love|ishq|pyaar/, 'Love'],
+    [/sad|heartbreak|breakup|cry|dard/, 'Heartbreak'],
+    [/happy|happiness|joy|feel good/, 'Happiness'],
+    [/motivat|inspir|hustle/, 'Motivation'],
+    [/relax|peace|study|studying|calm|sleep/, 'Relaxation'],
+    [/night|midnight|late night/, 'Late Night Vibes'],
+    [/workout|gym|run|fitness|beast/, 'Workout'],
+    [/road\s*trip|drive|highway|travel/, 'Road Trip'],
+    [/rain|monsoon|barish/, 'Rainy Day'],
+    [/nostalg|memories/, 'Nostalgia'],
+    [/party|celebrat|dance|wedding|sangeet|garba|bhangra/, 'Celebration'],
+    [/spirit|bhajan|devotional|sufi|qawwali|temple|god/, 'Spiritual'],
+  ];
+  const matchedMood = moodMap.find(([rx]) => rx.test(lower))?.[1] || null;
+
+  // Check for "similar to <song>"
+  const similarMatch = lower.match(/similar\s+to\s+([a-z0-9\s]+)/i);
+  let seedTrack: any = null;
+  if (similarMatch) {
+    const songTerm = similarMatch[1].trim();
+    seedTrack = db
+      .prepare(`${TRACK_SELECT} WHERE LOWER(t.title) LIKE LOWER(?) LIMIT 1`)
+      .get(`%${songTerm}%`);
+  }
+
+  // Check if any known artist is mentioned
+  const allArtists = db.prepare('SELECT id, name FROM artists').all() as { id: string; name: string }[];
+  const matchedArtist = allArtists.find((a) => lower.includes(a.name.toLowerCase())) || null;
+
+  // If user asks for an artist/song not yet in local DB, also query live Audius/iTunes
+  if (!matchedArtist && !seedTrack) {
+    const cleanedQuery = prompt
+      .replace(/play|give me|suggest|create a playlist of|songs|music|for|tracks/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanedQuery.length >= 2) {
+      await searchItunesAndSync(cleanedQuery);
+    }
+  }
+
+  // Build dynamic SQL query
+  const conditions: string[] = [];
+  const params: any[] = [];
+
+  if (matchedArtist) {
+    conditions.push('t.artist_id = ?');
+    params.push(matchedArtist.id);
+  }
+  if (matchedLanguage) {
+    conditions.push('LOWER(t.language) = LOWER(?)');
+    params.push(matchedLanguage);
+  }
+  if (matchedEra) {
+    conditions.push('LOWER(t.era) = LOWER(?)');
+    params.push(matchedEra);
+  }
+  if (matchedMood) {
+    conditions.push('(LOWER(t.mood_tags) LIKE LOWER(?) OR LOWER(t.category) LIKE LOWER(?))');
+    params.push(`%${matchedMood}%`, `%${matchedMood}%`);
+  }
+  if (seedTrack) {
+    conditions.push('(t.genre = ? OR t.language = ? OR t.artist_id = ?) AND t.id != ?');
+    params.push(seedTrack.genre, seedTrack.language, seedTrack.artist_id, seedTrack.id);
+  }
+
+  let tracks: any[] = [];
+  if (conditions.length > 0) {
+    tracks = hydrateTracks(
+      db
+        .prepare(`${TRACK_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY t.play_count DESC LIMIT 12`)
+        .all(...params)
+    );
+    // Relax conditions if AND was too strict
+    if (tracks.length === 0 && conditions.length > 1) {
+      tracks = hydrateTracks(
+        db
+          .prepare(`${TRACK_SELECT} WHERE ${conditions.join(' OR ')} ORDER BY t.play_count DESC LIMIT 12`)
+          .all(...params)
+      );
+    }
+  }
+
+  if (tracks.length === 0) {
+    tracks = hydrateTracks(
+      db
+        .prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY RANDOM() LIMIT 10`)
+        .all()
+    );
+  }
+
+  let createdPlaylist: any = null;
+  if (wantsPlaylist && req.user && tracks.length > 0) {
+    const plName = [matchedLanguage, matchedMood, matchedEra, 'Mix']
+      .filter(Boolean)
+      .join(' ');
+    const plId = `pl-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    db.prepare(
+      'INSERT INTO playlists (id, name, description, owner_id, is_system, palette, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)'
+    ).run(
+      plId,
+      plName || 'SonicWave AI Mix',
+      `Generated by SonicWave AI for: "${prompt}"`,
+      req.user.sub,
+      '["#8b5cf6","#3b82f6","#101428"]',
+      now
+    );
+    const ins = db.prepare(
+      'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)'
+    );
+    tracks.slice(0, 8).forEach((t, idx) => ins.run(plId, t.id, idx, now));
+    const row = db.prepare(`${PLAYLIST_SELECT} WHERE p.id = ?`).get(plId);
+    createdPlaylist = hydratePlaylists([row])[0];
+  }
+
+  const parts: string[] = [];
+  if (matchedArtist) parts.push(matchedArtist.name);
+  if (matchedLanguage) parts.push(matchedLanguage);
+  if (matchedEra) parts.push(matchedEra);
+  if (matchedMood) parts.push(`${matchedMood} vibes`);
+
+  const reply = createdPlaylist
+    ? `Created your "${createdPlaylist.name}" playlist with ${Math.min(8, tracks.length)} tracks!`
+    : seedTrack
+      ? `Here are ${tracks.length} tracks similar to "${seedTrack.title}" by ${seedTrack.artist_name}.`
+      : parts.length > 0
+        ? `Curated ${tracks.length} tracks for ${parts.join(' • ')}.`
+        : `Here are ${tracks.length} Indian & global tracks picked for you.`;
+
+  res.json({ reply, tracks, createdPlaylist });
 });
 
 app.get('/api/search', async (req, res) => {

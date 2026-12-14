@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Flame, Play, Sparkles } from 'lucide-react';
+import { Flame, Music2, Play, Radio, Sparkles } from 'lucide-react';
 import { apiFetch, formatListeners } from '../api/client';
 import { Artwork } from '../components/Artwork';
 import { MediaCard } from '../components/MediaCard';
@@ -21,11 +21,67 @@ interface HomeData {
   recommendedPlaylists: Playlist[];
   newReleases: Album[];
   featuredAlbums: Album[];
+  trendingIndia: Track[];
+  top50India: Track[];
+  latestBollywood: Track[];
+  punjabiHits: Track[];
+  southIndianTrending: Track[];
+  hindiRomantic: Track[];
+  bollywood90s: Track[];
+  nostalgia2000s: Track[];
+  indieIndia: Track[];
+  devotionalCollection: Track[];
+  viralReels: Track[];
+  oldIsGold: Track[];
 }
 
 interface HomePageProps {
   onNavigate: (view: AppView) => void;
 }
+
+const INDIAN_MOODS = [
+  'Love',
+  'Heartbreak',
+  'Happiness',
+  'Motivation',
+  'Relaxation',
+  'Late Night Vibes',
+  'Workout',
+  'Road Trip',
+  'Rainy Day',
+  'Nostalgia',
+  'Celebration',
+  'Spiritual',
+];
+
+const REGIONAL_LANGUAGES = [
+  'Hindi',
+  'Punjabi',
+  'Tamil',
+  'Telugu',
+  'Malayalam',
+  'Kannada',
+  'Bengali',
+  'Marathi',
+  'Bhojpuri',
+  'Gujarati',
+  'Odia',
+  'Assamese',
+];
+
+const CULTURAL_CATEGORIES = [
+  'Indian Classical',
+  'Carnatic',
+  'Hindustani Classical',
+  'Bhajans',
+  'Devotional',
+  'Sufi',
+  'Ghazals',
+  'Folk',
+  'Garba',
+  'Bhangra',
+  'Qawwali',
+];
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -34,11 +90,57 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
+function TrackShelf({
+  title,
+  subtitle,
+  tracks,
+  onPlay,
+}: {
+  title: string;
+  subtitle?: string;
+  tracks: Track[];
+  onPlay: (track: Track, list: Track[]) => void;
+}) {
+  if (!tracks || tracks.length === 0) return null;
+  return (
+    <section>
+      <div className="mb-4">
+        <h2 className="font-display text-xl font-bold text-white">{title}</h2>
+        {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        {tracks.slice(0, 6).map((track) => (
+          <MediaCard
+            key={track.id}
+            id={track.albumId}
+            title={track.title}
+            subtitle={`${track.artistName}${track.language ? ` • ${track.language}` : ''}`}
+            palette={track.palette}
+            artworkUrl={track.artworkUrl}
+            variant="album"
+            onClick={() => onPlay(track, tracks)}
+            onPlay={() => onPlay(track, tracks)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function HomePage({ onNavigate }: HomePageProps) {
   const { user } = useAuth();
   const { playTrack, currentTrack } = usePlayer();
   const [data, setData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const [selectedMood, setSelectedMood] = useState<string>('Love');
+  const [moodTracks, setMoodTracks] = useState<Track[]>([]);
+
+  const [selectedLanguage, setSelectedLanguage] = useState<string>('Hindi');
+  const [regionalTracks, setRegionalTracks] = useState<Track[]>([]);
+
+  const [selectedCulture, setSelectedCulture] = useState<string>('');
+  const [cultureTracks, setCultureTracks] = useState<Track[]>([]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -49,10 +151,31 @@ export function HomePage({ onNavigate }: HomePageProps) {
     return () => clearTimeout(timer);
   }, [user?.id, currentTrack?.id]);
 
-  const playAlbum = async (albumId: string) => {
-    const res = await apiFetch<{ tracks: Track[] }>(`/api/albums/${albumId}`);
-    if (res.tracks.length > 0) playTrack(res.tracks[0], res.tracks);
-  };
+  useEffect(() => {
+    apiFetch<{ tracks: Track[] }>(`/api/discover/mood?mood=${encodeURIComponent(selectedMood)}`)
+      .then((res) => setMoodTracks(res.tracks))
+      .catch(() => {});
+  }, [selectedMood]);
+
+  useEffect(() => {
+    apiFetch<{ tracks: Track[] }>(
+      `/api/discover/regional?language=${encodeURIComponent(selectedLanguage)}`
+    )
+      .then((res) => setRegionalTracks(res.tracks))
+      .catch(() => {});
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    if (!selectedCulture) {
+      setCultureTracks([]);
+      return;
+    }
+    apiFetch<{ tracks: Track[] }>(
+      `/api/discover/regional?category=${encodeURIComponent(selectedCulture)}`
+    )
+      .then((res) => setCultureTracks(res.tracks))
+      .catch(() => {});
+  }, [selectedCulture]);
 
   const playPlaylist = async (playlistId: string) => {
     const res = await apiFetch<{ tracks: Track[] }>(`/api/playlists/${playlistId}`);
@@ -67,10 +190,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
   if (loading || !data) {
     return (
       <div className="p-6 md:p-8 space-y-8 animate-pulse">
-        <div className="h-40 rounded-3xl bg-white/[0.04]" />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-56 rounded-2xl bg-white/[0.04]" />
+        <div className="h-36 rounded-3xl bg-white/[0.04]" />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-52 rounded-2xl bg-white/[0.04]" />
           ))}
         </div>
       </div>
@@ -79,29 +202,23 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   return (
     <div className="px-4 sm:px-6 md:px-8 py-6 space-y-10 max-w-[1440px] mx-auto">
-      {/* Personalized Welcome Hero */}
+      {/* Welcome Hero */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1b1236] via-[#10132b] to-[#0a0b14] border border-purple-500/20 p-6 sm:p-8 shadow-2xl shadow-purple-950/30">
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-purple-600/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-blue-600/15 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
-              {getGreeting()}
-              {user ? `, ${user.name.split(' ')[0]}` : ''}
-            </h1>
-            <p className="text-sm text-slate-300 mt-1.5 max-w-xl">
-              Discover, stream, and customize your sound with SonicWave.
-            </p>
-          </div>
+        <div className="relative z-10">
+          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
+            {getGreeting()}
+            {user ? `, ${user.name.split(' ')[0]}` : ''}
+          </h1>
+          <p className="text-sm text-slate-300 mt-1.5 max-w-2xl">
+            Bollywood, Punjabi, South Indian, Indie India, and timeless classics—curated for every mood and language.
+          </p>
         </div>
       </section>
 
       {/* Recently Played */}
       <section>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-display text-xl font-bold text-white">Recently Played</h2>
-        </div>
+        <h2 className="font-display text-xl font-bold text-white mb-4">Recently Played</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {data.recentlyPlayed.slice(0, 6).map((track) => (
             <div
@@ -127,7 +244,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
               />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold text-white truncate">{track.title}</div>
-                <div className="text-xs text-slate-400 truncate">{track.artistName}</div>
+                <div className="text-xs text-slate-400 truncate">
+                  {track.artistName}
+                  {track.language ? ` • ${track.language}` : ''}
+                </div>
               </div>
               <div className="w-9 h-9 mr-1 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100 transition-all shadow-lg shadow-purple-600/30">
                 <Play className="w-4 h-4 fill-white text-white ml-0.5" />
@@ -137,36 +257,99 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
       </section>
 
-      {/* Recommended For You (Personalized from listening history) */}
-      {data.recommendedForYou.length > 0 && (
-        <section>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="font-display text-xl font-bold text-white">Recommended For You</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Tailored from your listening history and favorite genres
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-4">
-            {data.recommendedForYou.slice(0, 8).map((track) => (
+      {/* Mood-Based Music Recommendations */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-5 h-5 text-purple-400" />
+          <h2 className="font-display text-xl font-bold text-white">Moods Across India</h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {INDIAN_MOODS.map((mood) => {
+            const active = selectedMood === mood;
+            return (
+              <button
+                key={mood}
+                type="button"
+                onClick={() => setSelectedMood(mood)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-md shadow-purple-600/25'
+                    : 'bg-[#141422] text-slate-300 hover:bg-[#1c1c30] border border-white/[0.06]'
+                }`}
+              >
+                {mood}
+              </button>
+            );
+          })}
+        </div>
+        {moodTracks.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {moodTracks.slice(0, 6).map((track) => (
               <MediaCard
                 key={track.id}
                 id={track.albumId}
                 title={track.title}
-                subtitle={`${track.artistName} • ${track.genre}`}
+                subtitle={`${track.artistName}${track.language ? ` • ${track.language}` : ''}`}
                 palette={track.palette}
                 artworkUrl={track.artworkUrl}
                 variant="album"
-                onClick={() => playTrack(track, data.recommendedForYou)}
-                onPlay={() => playTrack(track, data.recommendedForYou)}
+                onClick={() => playTrack(track, moodTracks)}
+                onPlay={() => playTrack(track, moodTracks)}
               />
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {/* Because You Listened To */}
+      {/* Regional Music for You (12 Indian Languages) */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Radio className="w-5 h-5 text-blue-400" />
+          <h2 className="font-display text-xl font-bold text-white">Regional Music for You</h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {REGIONAL_LANGUAGES.map((lang) => {
+            const active = selectedLanguage === lang;
+            return (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => setSelectedLanguage(lang)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-md'
+                    : 'bg-[#141422] text-slate-300 hover:bg-[#1c1c30] border border-white/[0.06]'
+                }`}
+              >
+                {lang}
+              </button>
+            );
+          })}
+        </div>
+        {regionalTracks.length > 0 && (
+          <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
+            {regionalTracks.slice(0, 5).map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                queueList={regionalTracks}
+                onNavigateArtist={(id) => onNavigate({ name: 'artist', id })}
+                onNavigateAlbum={(id) => onNavigate({ name: 'album', id })}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Recommended For You & Because You Listened To */}
+      <TrackShelf
+        title="Recommended For You"
+        subtitle="Tailored from your listening history and favorite genres"
+        tracks={data.recommendedForYou}
+        onPlay={playTrack}
+      />
+
       {data.becauseYouListened && data.becauseYouListened.tracks.length > 0 && (
         <section>
           <div className="mb-4">
@@ -192,19 +375,26 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </section>
       )}
 
-      {/* Trending Music */}
+      {/* Trending in India & Top 50 India */}
+      <TrackShelf
+        title="Trending in India"
+        subtitle="Most played across India right now"
+        tracks={data.trendingIndia}
+        onPlay={playTrack}
+      />
+
       <section>
         <div className="flex items-center gap-2 mb-4">
           <Flame className="w-5 h-5 text-purple-400" />
-          <h2 className="font-display text-xl font-bold text-white">Trending Now</h2>
+          <h2 className="font-display text-xl font-bold text-white">Top 50 India</h2>
         </div>
         <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
-          {data.trending.slice(0, 6).map((track, idx) => (
+          {data.top50India.slice(0, 6).map((track, idx) => (
             <TrackRow
               key={track.id}
               track={track}
               index={idx}
-              queueList={data.trending}
+              queueList={data.top50India}
               onNavigateArtist={(id) => onNavigate({ name: 'artist', id })}
               onNavigateAlbum={(id) => onNavigate({ name: 'album', id })}
             />
@@ -212,7 +402,70 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
       </section>
 
-      {/* Recommended Playlists */}
+      {/* Dedicated Indian Discovery Shelves */}
+      <TrackShelf title="Latest Bollywood Releases" tracks={data.latestBollywood} onPlay={playTrack} />
+      <TrackShelf title="Punjabi Hits" tracks={data.punjabiHits} onPlay={playTrack} />
+      <TrackShelf
+        title="South Indian Trending"
+        subtitle="Tamil, Telugu, Malayalam & Kannada hits"
+        tracks={data.southIndianTrending}
+        onPlay={playTrack}
+      />
+      <TrackShelf title="Hindi Romantic Collection" tracks={data.hindiRomantic} onPlay={playTrack} />
+      <TrackShelf title="90s Bollywood Classics" tracks={data.bollywood90s} onPlay={playTrack} />
+      <TrackShelf title="2000s Nostalgia" tracks={data.nostalgia2000s} onPlay={playTrack} />
+      <TrackShelf title="Indie India" tracks={data.indieIndia} onPlay={playTrack} />
+      <TrackShelf title="Viral Reels & Trending Songs" tracks={data.viralReels} onPlay={playTrack} />
+      <TrackShelf title="Devotional Collection" tracks={data.devotionalCollection} onPlay={playTrack} />
+      <TrackShelf title="Old Is Gold" tracks={data.oldIsGold} onPlay={playTrack} />
+
+      {/* Indian Traditional & Cultural Explorer */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Music2 className="w-5 h-5 text-purple-400" />
+          <h2 className="font-display text-xl font-bold text-white">
+            Indian Traditional & Cultural
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {CULTURAL_CATEGORIES.map((cat) => {
+            const active = selectedCulture === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCulture(active ? '' : cat)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-md'
+                    : 'bg-[#141422] text-slate-300 hover:bg-[#1c1c30] border border-white/[0.06]'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+        {cultureTracks.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {cultureTracks.slice(0, 6).map((track) => (
+              <MediaCard
+                key={track.id}
+                id={track.albumId}
+                title={track.title}
+                subtitle={`${track.artistName} • ${track.genre}`}
+                palette={track.palette}
+                artworkUrl={track.artworkUrl}
+                variant="album"
+                onClick={() => playTrack(track, cultureTracks)}
+                onPlay={() => playTrack(track, cultureTracks)}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Curated Playlists */}
       <section>
         <h2 className="font-display text-xl font-bold text-white mb-4">Curated Playlists</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AssistantDrawer } from './components/AssistantDrawer';
 import { AuthModal } from './components/AuthModal';
 import { EqualizerModal } from './components/EqualizerModal';
 import { MobileNav } from './components/MobileNav';
@@ -24,6 +25,7 @@ function SonicWaveShell() {
   const [historyIdx, setHistoryIdx] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const currentView = history[historyIdx];
 
@@ -63,6 +65,8 @@ function SonicWaveShell() {
             onNavigate={navigate}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
+            assistantOpen={assistantOpen}
+            onToggleAssistant={() => setAssistantOpen((o) => !o)}
           />
 
           <div className="flex-1 pb-8">
@@ -101,8 +105,13 @@ function SonicWaveShell() {
       {/* Mobile Bottom Navigation */}
       <MobileNav currentView={currentView} onNavigate={navigate} />
 
-      {/* Slide-over Queue Drawer */}
+      {/* Slide-over Queue & AI Assistant Drawers */}
       <QueueDrawer />
+      <AssistantDrawer
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        onNavigate={navigate}
+      />
 
       {/* Modals */}
       <AuthModal />

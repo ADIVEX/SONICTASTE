@@ -1,6 +1,6 @@
 import type { Album, Artist, Playlist, Track, User } from '../types';
 
-const STORE_KEY = 'sonicwave_fallback_store_v2';
+const STORE_KEY = 'sonicwave_fallback_store_v3';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -266,9 +266,9 @@ export async function handleFallbackRequest<T>(
   const userId = getCurrentUserId(headers);
   const clientId = headers.get('X-Client-Id') || 'guest';
 
-  // Ensure initial tracks exist by seeding from iTunes once if empty
-  if (store.tracks.length === 0 && (pathname === '/api/home' || pathname === '/api/search')) {
-    await searchItunesBrowser('synthwave electronic', store);
+  // Ensure initial tracks exist by seeding from Audius Indian/Bollywood search once if empty
+  if (store.tracks.length === 0 && (pathname === '/api/home' || pathname === '/api/search' || pathname.startsWith('/api/discover') || pathname === '/api/assistant')) {
+    await searchItunesBrowser('bollywood punjabi indian', store);
   }
 
   // AUTH
@@ -359,6 +359,12 @@ export async function handleFallbackRequest<T>(
         }
       : null;
 
+    const pick = (offset: number, count: number) => {
+      if (store.tracks.length === 0) return [];
+      const rotated = [...store.tracks.slice(offset % store.tracks.length), ...store.tracks.slice(0, offset % store.tracks.length)];
+      return rotated.slice(0, count);
+    };
+
     return {
       recentlyPlayed: recentlyPlayed.length > 0 ? recentlyPlayed : store.tracks.slice(0, 6),
       recommendedForYou: recommendedForYou.length > 0 ? recommendedForYou : store.tracks.slice(0, 8),
@@ -368,6 +374,69 @@ export async function handleFallbackRequest<T>(
       recommendedPlaylists: store.playlists.filter((p) => p.isSystem),
       newReleases: store.albums.filter((a) => a.isNewRelease),
       featuredAlbums: store.albums.filter((a) => a.isFeatured),
+      trendingIndia: pick(0, 8),
+      top50India: store.tracks.slice(0, 10),
+      latestBollywood: pick(2, 6),
+      punjabiHits: pick(4, 6),
+      southIndianTrending: pick(6, 6),
+      hindiRomantic: pick(8, 6),
+      bollywood90s: pick(10, 6),
+      nostalgia2000s: pick(12, 6),
+      indieIndia: pick(14, 6),
+      devotionalCollection: pick(16, 6),
+      viralReels: pick(1, 6),
+      oldIsGold: pick(3, 6),
+    } as T;
+  }
+
+  // INDIAN REGIONAL & MOOD DISCOVERY + AI ASSISTANT
+  if (pathname === '/api/discover/regional' && method === 'GET') {
+    const lang = (url.searchParams.get('language') || '').trim();
+    const cat = (url.searchParams.get('category') || '').trim();
+    const q = lang || cat || 'indian';
+    await searchItunesBrowser(q, store);
+    const ql = q.toLowerCase();
+    const tracks = store.tracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(ql) ||
+        t.artistName.toLowerCase().includes(ql) ||
+        t.genre.toLowerCase().includes(ql) ||
+        (t.language || '').toLowerCase() === ql
+    );
+    return {
+      tracks: (tracks.length > 0 ? tracks : store.tracks).slice(0, 16),
+      artists: store.artists.slice(0, 8),
+    } as T;
+  }
+
+  if (pathname === '/api/discover/mood' && method === 'GET') {
+    const mood = (url.searchParams.get('mood') || 'Love').trim();
+    await searchItunesBrowser(`${mood} indian`, store);
+    return { mood, tracks: store.tracks.slice(0, 12) } as T;
+  }
+
+  if (pathname === '/api/assistant' && method === 'POST') {
+    const prompt = String(body.prompt || '').trim();
+    const cleaned = prompt
+      .replace(/play|give me|suggest|create a playlist of|songs|music|for|tracks/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length >= 2) {
+      await searchItunesBrowser(cleaned, store);
+    }
+    const ql = cleaned.toLowerCase();
+    const matched = store.tracks.filter(
+      (t) =>
+        !ql ||
+        t.title.toLowerCase().includes(ql) ||
+        t.artistName.toLowerCase().includes(ql) ||
+        t.genre.toLowerCase().includes(ql)
+    );
+    const tracks = (matched.length > 0 ? matched : store.tracks).slice(0, 10);
+    return {
+      reply: `Curated ${tracks.length} tracks for "${prompt}".`,
+      tracks,
+      createdPlaylist: null,
     } as T;
   }
 

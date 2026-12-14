@@ -11,6 +11,8 @@ interface TopBarProps {
   onNavigate: (view: AppView) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  assistantOpen: boolean;
+  onToggleAssistant: () => void;
 }
 
 export function TopBar({
@@ -21,6 +23,8 @@ export function TopBar({
   onNavigate,
   searchQuery,
   onSearchChange,
+  assistantOpen,
+  onToggleAssistant,
 }: TopBarProps) {
   const { user, openAuthModal, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -73,8 +77,21 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Right: Auth / Profile */}
+      {/* Right: AI Assistant + Auth / Profile */}
       <div className="relative flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggleAssistant}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+            assistantOpen
+              ? 'bg-purple-500/25 border-purple-400/50 text-purple-200'
+              : 'bg-[#141422] hover:bg-[#1c1c30] border-white/[0.08] text-slate-200'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+          <span className="hidden sm:inline">AI DJ</span>
+        </button>
+
         {user ? (
           <>
             <button
