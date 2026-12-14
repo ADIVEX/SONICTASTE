@@ -4,6 +4,7 @@ interface ArtworkProps {
   id: string;
   title: string;
   palette?: string[];
+  artworkUrl?: string | null;
   className?: string;
   rounded?: 'md' | 'lg' | 'xl' | '2xl' | 'full';
   variant?: 'album' | 'artist' | 'playlist' | 'liked';
@@ -21,10 +22,12 @@ export function Artwork({
   id,
   title,
   palette = ['#8b5cf6', '#3b82f6', '#0f172a'],
+  artworkUrl,
   className = 'w-full h-full',
   rounded = 'xl',
   variant = 'album',
 }: ArtworkProps) {
+  const [imgError, setImgError] = React.useState(false);
   const [c1, c2, c3] = palette;
   const h = hashId(id);
   const angle = (h % 360);
@@ -46,7 +49,16 @@ export function Artwork({
     <div
       className={`relative overflow-hidden select-none shrink-0 bg-[#12121f] ${roundedClass} ${className}`}
     >
-      <svg viewBox="0 0 200 200" className="w-full h-full object-cover block" aria-label={title}>
+      {artworkUrl && !imgError ? (
+        <img
+          src={artworkUrl}
+          alt={title}
+          loading="lazy"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover block"
+        />
+      ) : (
+        <svg viewBox="0 0 200 200" className="w-full h-full object-cover block" aria-label={title}>
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform={`rotate(${angle}, 0.5, 0.5)`}>
             <stop offset="0%" stopColor={c1} />
@@ -86,6 +98,7 @@ export function Artwork({
           </g>
         )}
       </svg>
+      )}
     </div>
   );
 }

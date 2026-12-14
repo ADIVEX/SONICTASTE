@@ -7,6 +7,7 @@ interface MediaCardProps {
   title: string;
   subtitle: string;
   palette: string[];
+  artworkUrl?: string | null;
   variant?: 'album' | 'artist' | 'playlist';
   badge?: string;
   onClick: () => void;
@@ -18,6 +19,7 @@ export function MediaCard({
   title,
   subtitle,
   palette,
+  artworkUrl,
   variant = 'album',
   badge,
   onClick,
@@ -41,6 +43,7 @@ export function MediaCard({
           id={id}
           title={title}
           palette={palette}
+          artworkUrl={artworkUrl}
           variant={variant}
           rounded={variant === 'artist' ? 'full' : 'xl'}
           className="w-full h-full shadow-xl shadow-black/50 transition-transform duration-300 group-hover:scale-[1.02]"

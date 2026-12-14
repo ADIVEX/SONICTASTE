@@ -10,6 +10,12 @@ import type { Album, AppView, Artist, Playlist, Track } from '../types';
 
 interface HomeData {
   recentlyPlayed: Track[];
+  recommendedForYou: Track[];
+  becauseYouListened: {
+    seedArtist: string;
+    seedTrackTitle: string;
+    tracks: Track[];
+  } | null;
   trending: Track[];
   popularArtists: Artist[];
   recommendedPlaylists: Playlist[];
@@ -30,16 +36,18 @@ function getGreeting(): string {
 
 export function HomePage({ onNavigate }: HomePageProps) {
   const { user } = useAuth();
-  const { playTrack } = usePlayer();
+  const { playTrack, currentTrack } = usePlayer();
   const [data, setData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setLoading(true);
-    apiFetch<HomeData>('/api/home')
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, [user?.id]);
+    const timer = setTimeout(() => {
+      apiFetch<HomeData>('/api/home')
+        .then(setData)
+        .finally(() => setLoading(false));
+    }, currentTrack ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [user?.id, currentTrack?.id]);
 
   const playAlbum = async (albumId: string) => {
     const res = await apiFetch<{ tracks: Track[] }>(`/api/albums/${albumId}`);
@@ -128,6 +136,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 id={track.albumId}
                 title={track.albumTitle}
                 palette={track.palette}
+                artworkUrl={track.artworkUrl}
                 rounded="xl"
                 className="w-14 h-14 shrink-0"
               />
@@ -142,6 +151,61 @@ export function HomePage({ onNavigate }: HomePageProps) {
           ))}
         </div>
       </section>
+
+      {/* Recommended For You (Personalized from listening history) */}
+      {data.recommendedForYou.length > 0 && (
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">Recommended For You</h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Tailored from your listening history and favorite genres
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-4">
+            {data.recommendedForYou.slice(0, 8).map((track) => (
+              <MediaCard
+                key={track.id}
+                id={track.albumId}
+                title={track.title}
+                subtitle={`${track.artistName} • ${track.genre}`}
+                palette={track.palette}
+                artworkUrl={track.artworkUrl}
+                variant="album"
+                onClick={() => playTrack(track, data.recommendedForYou)}
+                onPlay={() => playTrack(track, data.recommendedForYou)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Because You Listened To */}
+      {data.becauseYouListened && data.becauseYouListened.tracks.length > 0 && (
+        <section>
+          <div className="mb-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-400">
+              Because you listened to {data.becauseYouListened.seedTrackTitle}
+            </span>
+            <h2 className="font-display text-xl font-bold text-white">
+              More like {data.becauseYouListened.seedArtist}
+            </h2>
+          </div>
+          <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
+            {data.becauseYouListened.tracks.map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                queueList={data.becauseYouListened!.tracks}
+                onNavigateArtist={(id) => onNavigate({ name: 'artist', id })}
+                onNavigateAlbum={(id) => onNavigate({ name: 'album', id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Trending Music */}
       <section>
@@ -193,6 +257,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               title={artist.name}
               subtitle={`${formatListeners(artist.monthlyListeners)} listeners`}
               palette={artist.palette}
+              artworkUrl={artist.artworkUrl}
               variant="artist"
               onClick={() => onNavigate({ name: 'artist', id: artist.id })}
               onPlay={() => playArtist(artist.id)}
@@ -212,6 +277,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               title={album.title}
               subtitle={`${album.artistName} • ${album.releaseYear}`}
               palette={album.palette}
+              artworkUrl={album.artworkUrl}
               variant="album"
               badge="New"
               onClick={() => onNavigate({ name: 'album', id: album.id })}
@@ -232,6 +298,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               title={album.title}
               subtitle={`${album.artistName} • ${album.genre}`}
               palette={album.palette}
+              artworkUrl={album.artworkUrl}
               variant="album"
               onClick={() => onNavigate({ name: 'album', id: album.id })}
               onPlay={() => playAlbum(album.id)}

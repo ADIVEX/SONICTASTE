@@ -89,6 +89,7 @@ export function TrackRow({
           id={track.albumId}
           title={track.albumTitle}
           palette={track.palette}
+          artworkUrl={track.artworkUrl}
           rounded="md"
           className="w-10 h-10 shrink-0"
         />

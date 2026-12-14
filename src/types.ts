@@ -14,6 +14,7 @@ export interface Artist {
   monthlyListeners: number;
   verified: boolean;
   palette: string[];
+  artworkUrl?: string | null;
 }
 
 export interface Album {
@@ -27,6 +28,7 @@ export interface Album {
   isNewRelease: boolean;
   isFeatured: boolean;
   palette: string[];
+  artworkUrl?: string | null;
 }
 
 export interface Track {
@@ -43,6 +45,7 @@ export interface Track {
   isTrending: boolean;
   bpm: number;
   palette: string[];
+  artworkUrl?: string | null;
   audioUrl: string;
 }
 

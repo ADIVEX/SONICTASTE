@@ -47,6 +47,7 @@ export function AlbumPage({ albumId, onNavigate }: AlbumPageProps) {
           id={album.id}
           title={album.title}
           palette={album.palette}
+          artworkUrl={album.artworkUrl}
           variant="album"
           rounded="2xl"
           className="w-40 h-40 sm:w-48 sm:h-48 shadow-2xl shadow-black/60"

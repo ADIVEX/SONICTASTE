@@ -181,6 +181,7 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
                     title={artist.name}
                     subtitle={`${formatListeners(artist.monthlyListeners)} listeners`}
                     palette={artist.palette}
+                    artworkUrl={artist.artworkUrl}
                     variant="artist"
                     onClick={() => onNavigate({ name: 'artist', id: artist.id })}
                   />
@@ -201,6 +202,7 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
                     title={album.title}
                     subtitle={`${album.artistName} • ${album.releaseYear}`}
                     palette={album.palette}
+                    artworkUrl={album.artworkUrl}
                     variant="album"
                     onClick={() => onNavigate({ name: 'album', id: album.id })}
                   />

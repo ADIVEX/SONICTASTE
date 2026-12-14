@@ -37,6 +37,7 @@ export function QueueDrawer() {
                 id={currentTrack.albumId}
                 title={currentTrack.albumTitle}
                 palette={currentTrack.palette}
+                artworkUrl={currentTrack.artworkUrl}
                 rounded="md"
                 className="w-11 h-11"
               />
@@ -73,6 +74,7 @@ export function QueueDrawer() {
                       id={track.albumId}
                       title={track.albumTitle}
                       palette={track.palette}
+                      artworkUrl={track.artworkUrl}
                       rounded="md"
                       className="w-full h-full"
                     />

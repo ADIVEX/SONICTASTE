@@ -45,7 +45,8 @@ function hydrateTracks(rows: any[]) {
     isTrending: Boolean(r.is_trending),
     bpm: r.bpm,
     palette: parsePalette(r.palette),
-    audioUrl: `/api/audio/${r.id}`,
+    artworkUrl: r.artwork_url || null,
+    audioUrl: r.external_audio_url || `/api/audio/${r.id}`,
   }));
 }
 
@@ -61,6 +62,7 @@ function hydrateAlbums(rows: any[]) {
     isNewRelease: Boolean(r.is_new_release),
     isFeatured: Boolean(r.is_featured),
     palette: parsePalette(r.palette),
+    artworkUrl: r.artwork_url || null,
   }));
 }
 
@@ -73,6 +75,7 @@ function hydrateArtists(rows: any[]) {
     monthlyListeners: r.monthly_listeners,
     verified: Boolean(r.verified),
     palette: parsePalette(r.palette),
+    artworkUrl: r.artwork_url || null,
   }));
 }
 
@@ -227,21 +230,116 @@ app.post('/api/tracks/:id/play', optionalAuth, (req: AuthenticatedRequest, res) 
   }
 
   db.prepare('UPDATE tracks SET play_count = play_count + 1 WHERE id = ?').run(trackId);
-  if (req.user) {
-    db.prepare('INSERT INTO play_history (user_id, track_id, played_at) VALUES (?, ?, ?)').run(
-      req.user.sub,
-      trackId,
-      new Date().toISOString()
-    );
+  const clientId = typeof req.headers['x-client-id'] === 'string' ? req.headers['x-client-id'] : null;
+  db.prepare('UPDATE tracks SET play_count = play_count + 1 WHERE id = ?').run(trackId);
+  if (req.user || clientId) {
+    db.prepare(
+      'INSERT INTO play_history (user_id, client_id, track_id, played_at) VALUES (?, ?, ?, ?)'
+    ).run(req.user?.sub || null, clientId, trackId, new Date().toISOString());
   }
   res.json({ ok: true });
 });
 
+async function searchItunesAndSync(term: string): Promise<void> {
+  if (!term || term.length < 2) return;
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!resp.ok) return;
+    const json = (await resp.json()) as { results?: any[] };
+    const items = json.results || [];
+    const palettes = [
+      '["#8b5cf6","#3b82f6","#17153b"]',
+      '["#06b6d4","#4f46e5","#0b132b"]',
+      '["#a855f7","#ec4899","#23112e"]',
+      '["#3b82f6","#10b981","#0a192f"]',
+    ];
+
+    const upsertArtist = db.prepare(`
+      INSERT INTO artists (id, name, genre, bio, monthly_listeners, verified, palette, artwork_url)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, artists.artwork_url)
+    `);
+    const upsertAlbum = db.prepare(`
+      INSERT INTO albums (id, title, artist_id, release_year, release_date, genre, is_new_release, is_featured, palette, artwork_url)
+      VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET artwork_url = COALESCE(excluded.artwork_url, albums.artwork_url)
+    `);
+    const upsertTrack = db.prepare(`
+      INSERT INTO tracks (id, title, artist_id, album_id, track_number, duration, genre, play_count, is_trending, bpm, musical_key, mood, palette, artwork_url, external_audio_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 120, 60, 'electronic', ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        artwork_url = COALESCE(excluded.artwork_url, tracks.artwork_url),
+        external_audio_url = COALESCE(excluded.external_audio_url, tracks.external_audio_url)
+    `);
+
+    for (const item of items) {
+      if (!item.trackId || !item.previewUrl || !item.trackName || !item.artistName) continue;
+      const artistId = `it-art-${item.artistId || Buffer.from(item.artistName).toString('hex').slice(0, 10)}`;
+      const albumId = `it-alb-${item.collectionId || Buffer.from(item.collectionName || item.trackName).toString('hex').slice(0, 10)}`;
+      const trackId = `it-trk-${item.trackId}`;
+      const artwork = typeof item.artworkUrl100 === 'string'
+        ? item.artworkUrl100.replace('100x100bb', '600x600bb')
+        : null;
+      const palette = palettes[Number(item.trackId) % palettes.length];
+      const genre = item.primaryGenreName || 'Pop';
+      const releaseDate = typeof item.releaseDate === 'string' ? item.releaseDate.slice(0, 10) : '2024-01-01';
+      const releaseYear = Number(releaseDate.slice(0, 4)) || 2024;
+      const durationSec = Math.max(15, Math.round((item.trackTimeMillis || 30000) / 1000));
+
+      upsertArtist.run(
+        artistId,
+        item.artistName,
+        genre,
+        `${item.artistName} — streaming live on SonicWave.`,
+        1200000 + ((Number(item.artistId) || 100) % 5000000),
+        palette,
+        artwork
+      );
+      upsertAlbum.run(
+        albumId,
+        item.collectionName || item.trackName,
+        artistId,
+        releaseYear,
+        releaseDate,
+        genre,
+        palette,
+        artwork
+      );
+      upsertTrack.run(
+        trackId,
+        item.trackName,
+        artistId,
+        albumId,
+        item.trackNumber || 1,
+        Math.min(durationSec, 30),
+        genre,
+        250000 + ((Number(item.trackId) || 100) % 900000),
+        palette,
+        artwork,
+        item.previewUrl
+      );
+    }
+  } catch {
+    // Graceful fallback to local SQLite catalog if offline
+  }
+}
+
 // ---------------- HOME & DISCOVERY ----------------
 
-app.get('/api/home', optionalAuth, (req: AuthenticatedRequest, res) => {
+app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
+  const clientId = typeof req.headers['x-client-id'] === 'string' ? req.headers['x-client-id'] : null;
+  const userId = req.user?.sub || null;
+
   let recentlyPlayed: any[] = [];
-  if (req.user) {
+  if (userId || clientId) {
+    const whereClause = userId && clientId
+      ? '(ph.user_id = ? OR ph.client_id = ?)'
+      : userId
+        ? 'ph.user_id = ?'
+        : 'ph.client_id = ?';
+    const params = userId && clientId ? [userId, clientId] : [userId || clientId];
+
     const recentRows = db
       .prepare(
         `
@@ -250,14 +348,81 @@ app.get('/api/home', optionalAuth, (req: AuthenticatedRequest, res) => {
         JOIN tracks t ON t.id = ph.track_id
         JOIN artists ar ON ar.id = t.artist_id
         JOIN albums al ON al.id = t.album_id
-        WHERE ph.user_id = ?
+        WHERE ${whereClause}
         GROUP BY t.id
         ORDER BY last_play_id DESC
-        LIMIT 8
+        LIMIT 10
       `
       )
-      .all(req.user.sub);
+      .all(...params);
     recentlyPlayed = hydrateTracks(recentRows);
+  }
+
+  // Thorough Personalized Recommendations based on play history + liked tracks
+  let recommendedForYou: any[] = [];
+  let becauseYouListened: { seedArtist: string; seedTrackTitle: string; tracks: any[] } | null = null;
+
+  if (recentlyPlayed.length > 0) {
+    const recentIds = recentlyPlayed.map((t) => t.id);
+    const genreCounts = new Map<string, number>();
+    const artistCounts = new Map<string, number>();
+
+    for (const t of recentlyPlayed) {
+      genreCounts.set(t.genre, (genreCounts.get(t.genre) || 0) + 2);
+      artistCounts.set(t.artistId, (artistCounts.get(t.artistId) || 0) + 3);
+    }
+
+    if (userId) {
+      const likedRows = db
+        .prepare(
+          `SELECT t.genre, t.artist_id FROM liked_tracks lt JOIN tracks t ON t.id = lt.track_id WHERE lt.user_id = ?`
+        )
+        .all(userId) as { genre: string; artist_id: string }[];
+      for (const lr of likedRows) {
+        genreCounts.set(lr.genre, (genreCounts.get(lr.genre) || 0) + 3);
+        artistCounts.set(lr.artist_id, (artistCounts.get(lr.artist_id) || 0) + 4);
+      }
+    }
+
+    const topGenres = [...genreCounts.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
+    const topArtists = [...artistCounts.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+
+    // Pull candidate tracks matching user's favorite genres or artists, excluding the most recent 2 tracks
+    const allCandidates = hydrateTracks(
+      db.prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 80`).all()
+    );
+    const scored = allCandidates
+      .filter((t) => !recentIds.slice(0, 2).includes(t.id))
+      .map((t) => {
+        let score = 0;
+        const gIdx = topGenres.indexOf(t.genre);
+        if (gIdx !== -1) score += (topGenres.length - gIdx) * 10;
+        const aIdx = topArtists.indexOf(t.artistId);
+        if (aIdx !== -1) score += (topArtists.length - aIdx) * 12;
+        if (!recentIds.includes(t.id)) score += 5; // favor fresh discoveries
+        return { track: t, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    recommendedForYou = scored.slice(0, 8).map((s) => s.track);
+
+    // "Because you listened to <Artist>"
+    const seed = recentlyPlayed[0];
+    if (seed) {
+      // Optionally enrich live catalog for seed artist if not many tracks locally
+      const localArtistTracks = hydrateTracks(
+        db
+          .prepare(`${TRACK_SELECT} WHERE (t.artist_id = ? OR t.genre = ?) AND t.id != ? ORDER BY t.play_count DESC LIMIT 6`)
+          .all(seed.artistId, seed.genre, seed.id)
+      );
+      if (localArtistTracks.length > 0) {
+        becauseYouListened = {
+          seedArtist: seed.artistName,
+          seedTrackTitle: seed.title,
+          tracks: localArtistTracks,
+        };
+      }
+    }
   }
 
   if (recentlyPlayed.length === 0) {
@@ -265,6 +430,12 @@ app.get('/api/home', optionalAuth, (req: AuthenticatedRequest, res) => {
       .prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 6`)
       .all();
     recentlyPlayed = hydrateTracks(fallbackRecent);
+  }
+
+  if (recommendedForYou.length === 0) {
+    recommendedForYou = hydrateTracks(
+      db.prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 8`).all()
+    );
   }
 
   const trending = hydrateTracks(
@@ -289,6 +460,8 @@ app.get('/api/home', optionalAuth, (req: AuthenticatedRequest, res) => {
 
   res.json({
     recentlyPlayed,
+    recommendedForYou,
+    becauseYouListened,
     trending,
     popularArtists,
     recommendedPlaylists,
@@ -297,22 +470,27 @@ app.get('/api/home', optionalAuth, (req: AuthenticatedRequest, res) => {
   });
 });
 
-app.get('/api/search', (req, res) => {
+app.get('/api/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const genre = typeof req.query.genre === 'string' ? req.query.genre.trim() : '';
 
+  if (q.length >= 2) {
+    await searchItunesAndSync(q);
+  }
+
   const genres = (
-    db.prepare('SELECT DISTINCT genre FROM tracks ORDER BY genre ASC').all() as { genre: string }[]
+    db.prepare('SELECT DISTINCT genre FROM tracks ORDER BY genre ASC LIMIT 12').all() as { genre: string }[]
   ).map((g) => g.genre);
 
   const suggestions = [
-    'Midnight Overdrive',
+    'The Weeknd',
+    'Daft Punk',
+    'Arijit Singh',
+    'Taylor Swift',
     'Nova Pulse',
     'Synthwave',
     'Deep House',
-    'Kinetic Bloom',
     'Lo-Fi Chill',
-    'Midnight Neon',
   ];
 
   if (!q && !genre) {

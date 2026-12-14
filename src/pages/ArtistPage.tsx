@@ -50,6 +50,7 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
           id={artist.id}
           title={artist.name}
           palette={artist.palette}
+          artworkUrl={artist.artworkUrl}
           variant="artist"
           rounded="full"
           className="w-36 h-36 sm:w-44 sm:h-44 shadow-2xl shadow-black/60"
@@ -122,6 +123,7 @@ export function ArtistPage({ artistId, onNavigate }: ArtistPageProps) {
               title={album.title}
               subtitle={`${album.releaseYear} • ${album.genre}`}
               palette={album.palette}
+              artworkUrl={album.artworkUrl}
               variant="album"
               onClick={() => onNavigate({ name: 'album', id: album.id })}
             />

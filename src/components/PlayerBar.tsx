@@ -66,6 +66,7 @@ export function PlayerBar({ onNavigate }: PlayerBarProps) {
                   id={currentTrack.albumId}
                   title={currentTrack.albumTitle}
                   palette={currentTrack.palette}
+                  artworkUrl={currentTrack.artworkUrl}
                   rounded="lg"
                   className="w-12 h-12 shadow-lg shadow-black/60"
                 />

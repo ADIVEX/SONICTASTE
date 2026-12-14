@@ -108,13 +108,49 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS play_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT NOT NULL,
+    user_id TEXT,
+    client_id TEXT,
     track_id TEXT NOT NULL,
     played_at TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE
   );
 `);
+
+// Safe migrations for existing sonicwave.db files
+const migrations = [
+  'ALTER TABLE artists ADD COLUMN artwork_url TEXT',
+  'ALTER TABLE albums ADD COLUMN artwork_url TEXT',
+  'ALTER TABLE tracks ADD COLUMN artwork_url TEXT',
+  'ALTER TABLE tracks ADD COLUMN external_audio_url TEXT',
+  'ALTER TABLE play_history ADD COLUMN client_id TEXT',
+];
+for (const sql of migrations) {
+  try {
+    db.exec(sql);
+  } catch {
+    // Column already exists
+  }
+}
+
+// Migrate play_history if user_id has NOT NULL constraint from older schema
+const phInfo = db.prepare('PRAGMA table_info(play_history)').all() as any[];
+const userIdCol = phInfo.find((c) => c.name === 'user_id');
+if (userIdCol && userIdCol.notnull === 1) {
+  db.exec(`
+    CREATE TABLE play_history_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT,
+      client_id TEXT,
+      track_id TEXT NOT NULL,
+      played_at TEXT NOT NULL,
+      FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE
+    );
+    INSERT INTO play_history_new (id, user_id, client_id, track_id, played_at)
+    SELECT id, user_id, client_id, track_id, played_at FROM play_history;
+    DROP TABLE play_history;
+    ALTER TABLE play_history_new RENAME TO play_history;
+  `);
+}
 
 export function seedDatabase() {
   const existingArtists = db.prepare('SELECT COUNT(*) as count FROM artists').get() as { count: number };
