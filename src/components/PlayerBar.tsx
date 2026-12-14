@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AudioWaveform,
   Heart,
   ListMusic,
   Pause,
@@ -34,6 +35,9 @@ export function PlayerBar({ onNavigate }: PlayerBarProps) {
     repeatMode,
     queueOpen,
     setQueueOpen,
+    eqOpen,
+    setEqOpen,
+    eqEnabled,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -175,6 +179,17 @@ export function PlayerBar({ onNavigate }: PlayerBarProps) {
                 <Repeat className="w-4 h-4" />
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setEqOpen(!eqOpen)}
+              aria-label="Open Spatial Equalizer"
+              className={`md:hidden p-1.5 rounded-full transition-colors cursor-pointer ${
+                eqOpen || eqEnabled ? 'text-purple-400' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <AudioWaveform className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Seek Bar */}
@@ -202,8 +217,23 @@ export function PlayerBar({ onNavigate }: PlayerBarProps) {
           </div>
         </div>
 
-        {/* Right: Volume + Queue */}
-        <div className="hidden md:flex items-center justify-end gap-3">
+        {/* Right: Equalizer + Queue + Volume */}
+        <div className="hidden md:flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setEqOpen(!eqOpen)}
+            aria-label="Open Spatial Equalizer"
+            title="Spatial Equalizer"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              eqOpen || eqEnabled
+                ? 'text-purple-300 bg-purple-500/15 border border-purple-500/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5 border border-transparent'
+            }`}
+          >
+            <AudioWaveform className="w-4 h-4" />
+            <span>EQ</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setQueueOpen(!queueOpen)}

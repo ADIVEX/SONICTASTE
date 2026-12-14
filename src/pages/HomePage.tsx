@@ -86,29 +86,14 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/15 border border-purple-400/25 text-[11px] font-semibold text-purple-300 mb-3">
-              <Sparkles className="w-3.5 h-3.5" />
-              SonicWave Curated Experience
-            </div>
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
               {getGreeting()}
               {user ? `, ${user.name.split(' ')[0]}` : ''}
             </h1>
             <p className="text-sm text-slate-300 mt-1.5 max-w-xl">
-              Dive into high-fidelity electronic, synthwave, lo-fi, and neo-soul soundscapes crafted for every moment.
+              Discover, stream, and customize your sound with SonicWave.
             </p>
           </div>
-
-          {data.trending[0] && (
-            <button
-              type="button"
-              onClick={() => playTrack(data.trending[0], data.trending)}
-              className="self-start md:self-auto inline-flex items-center gap-3 px-6 py-3 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 text-white text-sm font-semibold shadow-xl shadow-purple-600/35 hover:scale-[1.03] active:scale-95 transition-all cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-white" />
-              Play Trending Mix
-            </button>
-          )}
         </div>
       </section>
 
@@ -229,7 +214,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
       {/* Recommended Playlists */}
       <section>
-        <h2 className="font-display text-xl font-bold text-white mb-4">Recommended Playlists</h2>
+        <h2 className="font-display text-xl font-bold text-white mb-4">Curated Playlists</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {data.recommendedPlaylists.map((pl) => (
             <MediaCard
@@ -247,7 +232,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       </section>
 
       {/* Popular Artists */}
-      <section>
+      <section className="pb-4">
         <h2 className="font-display text-xl font-bold text-white mb-4">Popular Artists</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
           {data.popularArtists.slice(0, 6).map((artist) => (
@@ -261,47 +246,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
               variant="artist"
               onClick={() => onNavigate({ name: 'artist', id: artist.id })}
               onPlay={() => playArtist(artist.id)}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* New Releases */}
-      <section>
-        <h2 className="font-display text-xl font-bold text-white mb-4">New Releases</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          {data.newReleases.map((album) => (
-            <MediaCard
-              key={album.id}
-              id={album.id}
-              title={album.title}
-              subtitle={`${album.artistName} • ${album.releaseYear}`}
-              palette={album.palette}
-              artworkUrl={album.artworkUrl}
-              variant="album"
-              badge="New"
-              onClick={() => onNavigate({ name: 'album', id: album.id })}
-              onPlay={() => playAlbum(album.id)}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* Featured Albums */}
-      <section className="pb-4">
-        <h2 className="font-display text-xl font-bold text-white mb-4">Featured Albums</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          {data.featuredAlbums.map((album) => (
-            <MediaCard
-              key={album.id}
-              id={album.id}
-              title={album.title}
-              subtitle={`${album.artistName} • ${album.genre}`}
-              palette={album.palette}
-              artworkUrl={album.artworkUrl}
-              variant="album"
-              onClick={() => onNavigate({ name: 'album', id: album.id })}
-              onPlay={() => playAlbum(album.id)}
             />
           ))}
         </div>

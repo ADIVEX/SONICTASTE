@@ -55,45 +55,22 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
 
   return (
     <div className="px-4 sm:px-6 md:px-8 py-6 space-y-8 max-w-[1440px] mx-auto">
-      <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
           Search & Discover
         </h1>
-
-        {/* Search Suggestions */}
-        {results && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-500 flex items-center gap-1 mr-1">
-              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-              Try:
-            </span>
-            {results.suggestions.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => {
-                  setSelectedGenre('');
-                  onQueryChange(s);
-                }}
-                className="px-3 py-1 rounded-full bg-[#151524] hover:bg-purple-500/20 border border-white/[0.07] hover:border-purple-500/40 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
-              >
-                {s}
-              </button>
-            ))}
-            {hasFilter && (
-              <button
-                type="button"
-                onClick={() => {
-                  onQueryChange('');
-                  setSelectedGenre('');
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/25 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-                Clear filters
-              </button>
-            )}
-          </div>
+        {hasFilter && (
+          <button
+            type="button"
+            onClick={() => {
+              onQueryChange('');
+              setSelectedGenre('');
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs text-slate-300 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            Clear
+          </button>
         )}
       </div>
 

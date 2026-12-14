@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AuthModal } from './components/AuthModal';
+import { EqualizerModal } from './components/EqualizerModal';
 import { MobileNav } from './components/MobileNav';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistModal } from './components/PlaylistModal';
@@ -105,6 +106,7 @@ function SonicWaveShell() {
 
       {/* Modals */}
       <AuthModal />
+      <EqualizerModal />
       <PlaylistModal
         open={createPlaylistOpen}
         mode="create"

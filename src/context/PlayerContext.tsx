@@ -2,6 +2,60 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { apiFetch } from '../api/client';
 import type { RepeatMode, Track } from '../types';
 
+export const EQ_FREQUENCIES = [60, 230, 910, 3600, 7500, 14000] as const;
+export const EQ_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '7.5 kHz', '14 kHz'] as const;
+
+export type EqPresetName =
+  | 'Flat'
+  | 'Dynamic'
+  | 'Music'
+  | 'Movie'
+  | 'Bass Boost'
+  | 'Vocal'
+  | 'Late Night'
+  | 'Custom';
+
+export const EQ_PRESETS: Record<Exclude<EqPresetName, 'Custom'>, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0],
+  Dynamic: [4, 2, 0, 2, 4, 3],
+  Music: [3, 1, -1, 2, 3, 2],
+  Movie: [5, 2, 1, 3, 2, 1],
+  'Bass Boost': [8, 5, 1, 0, 1, 2],
+  Vocal: [-2, -1, 3, 5, 3, 1],
+  'Late Night': [-3, 0, 2, 2, 1, -1],
+};
+
+const EQ_STORAGE_KEY = 'sonicwave_eq_v1';
+
+interface SavedEqState {
+  enabled: boolean;
+  preset: EqPresetName;
+  bands: number[];
+  spatialAudio: boolean;
+  bassBoost: boolean;
+}
+
+function loadEqState(): SavedEqState {
+  try {
+    const raw = localStorage.getItem(EQ_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SavedEqState;
+      if (Array.isArray(parsed.bands) && parsed.bands.length === 6) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    enabled: true,
+    preset: 'Dynamic',
+    bands: [...EQ_PRESETS.Dynamic],
+    spatialAudio: true,
+    bassBoost: false,
+  };
+}
+
 interface PlayerContextValue {
   queue: Track[];
   currentIndex: number;
@@ -15,6 +69,18 @@ interface PlayerContextValue {
   repeatMode: RepeatMode;
   queueOpen: boolean;
   setQueueOpen: (open: boolean) => void;
+  eqOpen: boolean;
+  setEqOpen: (open: boolean) => void;
+  eqEnabled: boolean;
+  setEqEnabled: (enabled: boolean) => void;
+  eqPreset: EqPresetName;
+  applyEqPreset: (preset: Exclude<EqPresetName, 'Custom'>) => void;
+  eqBands: number[];
+  setEqBand: (index: number, gainDb: number) => void;
+  spatialAudio: boolean;
+  setSpatialAudio: (enabled: boolean) => void;
+  bassBoost: boolean;
+  setBassBoost: (enabled: boolean) => void;
   playTrack: (track: Track, list?: Track[]) => void;
   togglePlay: () => void;
   nextTrack: () => void;
@@ -31,6 +97,14 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const filtersRef = useRef<BiquadFilterNode[]>([]);
+  const bassFilterRef = useRef<BiquadFilterNode | null>(null);
+  const compressorRef = useRef<DynamicsCompressorNode | null>(null);
+  const audioGraphReadyRef = useRef(false);
+
+  const initialEq = useRef(loadEqState()).current;
+
   const [queue, setQueue] = useState<Track[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -42,11 +116,87 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [queueOpen, setQueueOpen] = useState(false);
 
+  const [eqOpen, setEqOpen] = useState(false);
+  const [eqEnabled, setEqEnabled] = useState(initialEq.enabled);
+  const [eqPreset, setEqPreset] = useState<EqPresetName>(initialEq.preset);
+  const [eqBands, setEqBands] = useState<number[]>(initialEq.bands);
+  const [spatialAudio, setSpatialAudio] = useState(initialEq.spatialAudio);
+  const [bassBoost, setBassBoost] = useState(initialEq.bassBoost);
+
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+
+  // Persist EQ settings
+  useEffect(() => {
+    localStorage.setItem(
+      EQ_STORAGE_KEY,
+      JSON.stringify({ enabled: eqEnabled, preset: eqPreset, bands: eqBands, spatialAudio, bassBoost })
+    );
+  }, [eqEnabled, eqPreset, eqBands, spatialAudio, bassBoost]);
+
+  // Apply EQ filter gains whenever state changes
+  useEffect(() => {
+    filtersRef.current.forEach((filter, idx) => {
+      filter.gain.value = eqEnabled ? eqBands[idx] ?? 0 : 0;
+    });
+    if (bassFilterRef.current) {
+      bassFilterRef.current.gain.value = eqEnabled && bassBoost ? 6 : 0;
+    }
+    if (compressorRef.current) {
+      compressorRef.current.threshold.value = eqEnabled && spatialAudio ? -18 : 0;
+      compressorRef.current.ratio.value = eqEnabled && spatialAudio ? 3 : 1;
+    }
+  }, [eqEnabled, eqBands, spatialAudio, bassBoost]);
+
+  const ensureAudioGraph = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || audioGraphReadyRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(audio);
+
+      const filters = EQ_FREQUENCIES.map((freq, idx) => {
+        const f = ctx.createBiquadFilter();
+        f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+        f.frequency.value = freq;
+        f.Q.value = 1.1;
+        f.gain.value = eqEnabled ? eqBands[idx] ?? 0 : 0;
+        return f;
+      });
+
+      const bass = ctx.createBiquadFilter();
+      bass.type = 'lowshelf';
+      bass.frequency.value = 95;
+      bass.gain.value = eqEnabled && bassBoost ? 6 : 0;
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = eqEnabled && spatialAudio ? -18 : 0;
+      comp.ratio.value = eqEnabled && spatialAudio ? 3 : 1;
+
+      let prev: AudioNode = source;
+      for (const f of filters) {
+        prev.connect(f);
+        prev = f;
+      }
+      prev.connect(bass);
+      bass.connect(comp);
+      comp.connect(ctx.destination);
+
+      audioCtxRef.current = ctx;
+      filtersRef.current = filters;
+      bassFilterRef.current = bass;
+      compressorRef.current = comp;
+      audioGraphReadyRef.current = true;
+    } catch {
+      // Fallback gracefully to native audio element
+    }
+  }, [eqEnabled, eqBands, spatialAudio, bassBoost]);
 
   // Initialize single persistent <audio> element
   useEffect(() => {
     const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
     audio.preload = 'metadata';
     audio.volume = 0.8;
     audioRef.current = audio;
@@ -79,14 +229,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
+    ensureAudioGraph();
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+
     const primaryUrl =
       window.location.protocol === 'https:'
         ? currentTrack.audioUrl.replace(/^http:\/\//i, 'https://')
         : currentTrack.audioUrl;
 
+    let triedNoCors = false;
     let triedFallback = false;
     const onAudioError = () => {
-      if (!triedFallback && !primaryUrl.startsWith('/api/audio/')) {
+      if (!triedNoCors && audio.crossOrigin) {
+        triedNoCors = true;
+        audio.removeAttribute('crossorigin');
+        audio.src = primaryUrl;
+        audio.play().catch(() => setIsPlaying(false));
+      } else if (!triedFallback && !primaryUrl.startsWith('/api/audio/')) {
         triedFallback = true;
         audio.src = `/api/audio/${currentTrack.id}`;
         audio.play().catch(() => setIsPlaying(false));
@@ -96,6 +257,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
 
     audio.addEventListener('error', onAudioError);
+    audio.crossOrigin = 'anonymous';
     audio.src = primaryUrl;
     audio.currentTime = 0;
     setCurrentTime(0);
@@ -111,7 +273,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setIsPlaying(false);
       });
 
-    // Media Session API for background playback & OS controls
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
@@ -123,7 +284,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       audio.removeEventListener('error', onAudioError);
     };
-  }, [currentTrack?.id, recordPlay]);
+  }, [currentTrack?.id, recordPlay, ensureAudioGraph]);
 
   const nextTrack = useCallback(() => {
     if (queue.length === 0) return;
@@ -164,7 +325,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [queue.length, currentIndex, repeatMode]);
 
-  // Handle track ended
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -173,7 +333,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => audio.removeEventListener('ended', onEnded);
   }, [nextTrack]);
 
-  // Wire Media Session action handlers
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play().catch(() => {}));
@@ -212,6 +371,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
     if (audio.paused) {
       audio.play().catch(() => {});
     } else {
@@ -260,6 +422,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const applyEqPreset = useCallback((preset: Exclude<EqPresetName, 'Custom'>) => {
+    setEqPreset(preset);
+    setEqBands([...EQ_PRESETS[preset]]);
+    setEqEnabled(true);
+  }, []);
+
+  const setEqBand = useCallback((index: number, gainDb: number) => {
+    const clamped = Math.max(-12, Math.min(12, Math.round(gainDb)));
+    setEqPreset('Custom');
+    setEqEnabled(true);
+    setEqBands((prev) => prev.map((v, i) => (i === index ? clamped : v)));
+  }, []);
+
   return (
     <PlayerContext.Provider
       value={{
@@ -275,6 +450,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         repeatMode,
         queueOpen,
         setQueueOpen,
+        eqOpen,
+        setEqOpen,
+        eqEnabled,
+        setEqEnabled,
+        eqPreset,
+        applyEqPreset,
+        eqBands,
+        setEqBand,
+        spatialAudio,
+        setSpatialAudio,
+        bassBoost,
+        setBassBoost,
         playTrack,
         togglePlay,
         nextTrack,
