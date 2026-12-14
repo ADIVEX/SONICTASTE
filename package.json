@@ -2,6 +2,9 @@
   "name": "sonicwave",
   "version": "1.0.0",
   "description": "",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "main": "index.js",
   "scripts": {
     "dev": "concurrently \"npm run server\" \"vite\"",

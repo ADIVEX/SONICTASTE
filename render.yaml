@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: sonicwave
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 24.19.0
+      - key: SONICWAVE_SECRET
+        generateValue: true
