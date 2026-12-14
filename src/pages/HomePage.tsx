@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Flame, Music2, Play, Radio, Sparkles } from 'lucide-react';
+import { Flame, Loader2, Music2, Play, Radio, Sparkles } from 'lucide-react';
 import { apiFetch, formatListeners } from '../api/client';
 import { Artwork } from '../components/Artwork';
 import { MediaCard } from '../components/MediaCard';
@@ -135,12 +135,15 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   const [selectedMood, setSelectedMood] = useState<string>('Love');
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
+  const [moodLoading, setMoodLoading] = useState(false);
 
   const [selectedLanguage, setSelectedLanguage] = useState<string>('Hindi');
   const [regionalTracks, setRegionalTracks] = useState<Track[]>([]);
+  const [regionalLoading, setRegionalLoading] = useState(false);
 
   const [selectedCulture, setSelectedCulture] = useState<string>('');
   const [cultureTracks, setCultureTracks] = useState<Track[]>([]);
+  const [cultureLoading, setCultureLoading] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -152,17 +155,21 @@ export function HomePage({ onNavigate }: HomePageProps) {
   }, [user?.id, currentTrack?.id]);
 
   useEffect(() => {
+    setMoodLoading(true);
     apiFetch<{ tracks: Track[] }>(`/api/discover/mood?mood=${encodeURIComponent(selectedMood)}`)
       .then((res) => setMoodTracks(res.tracks))
-      .catch(() => {});
+      .catch(() => setMoodTracks([]))
+      .finally(() => setMoodLoading(false));
   }, [selectedMood]);
 
   useEffect(() => {
+    setRegionalLoading(true);
     apiFetch<{ tracks: Track[] }>(
       `/api/discover/regional?language=${encodeURIComponent(selectedLanguage)}`
     )
       .then((res) => setRegionalTracks(res.tracks))
-      .catch(() => {});
+      .catch(() => setRegionalTracks([]))
+      .finally(() => setRegionalLoading(false));
   }, [selectedLanguage]);
 
   useEffect(() => {
@@ -170,11 +177,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
       setCultureTracks([]);
       return;
     }
+    setCultureLoading(true);
     apiFetch<{ tracks: Track[] }>(
       `/api/discover/regional?category=${encodeURIComponent(selectedCulture)}`
     )
       .then((res) => setCultureTracks(res.tracks))
-      .catch(() => {});
+      .catch(() => setCultureTracks([]))
+      .finally(() => setCultureLoading(false));
   }, [selectedCulture]);
 
   const playPlaylist = async (playlistId: string) => {
@@ -282,7 +291,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
             );
           })}
         </div>
-        {moodTracks.length > 0 && (
+        {moodLoading ? (
+          <div className="flex items-center gap-2 py-4 text-xs text-purple-300">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading {selectedMood} songs...
+          </div>
+        ) : moodTracks.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             {moodTracks.slice(0, 6).map((track) => (
               <MediaCard
@@ -298,6 +312,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
               />
             ))}
           </div>
+        ) : (
+          <p className="text-xs text-slate-400 py-2">No songs found for {selectedMood}.</p>
         )}
       </section>
 
@@ -326,7 +342,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
             );
           })}
         </div>
-        {regionalTracks.length > 0 && (
+        {regionalLoading ? (
+          <div className="flex items-center gap-2 py-4 text-xs text-blue-300">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading {selectedLanguage} music...
+          </div>
+        ) : regionalTracks.length > 0 ? (
           <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
             {regionalTracks.slice(0, 5).map((track, idx) => (
               <TrackRow
@@ -339,6 +360,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
               />
             ))}
           </div>
+        ) : (
+          <p className="text-xs text-slate-400 py-2">No {selectedLanguage} tracks found yet.</p>
         )}
       </section>
 
@@ -446,7 +469,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
             );
           })}
         </div>
-        {cultureTracks.length > 0 && (
+        {cultureLoading ? (
+          <div className="flex items-center gap-2 py-4 text-xs text-purple-300">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading {selectedCulture} music...
+          </div>
+        ) : cultureTracks.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             {cultureTracks.slice(0, 6).map((track) => (
               <MediaCard
@@ -462,7 +490,9 @@ export function HomePage({ onNavigate }: HomePageProps) {
               />
             ))}
           </div>
-        )}
+        ) : selectedCulture ? (
+          <p className="text-xs text-slate-400 py-2">No tracks found for {selectedCulture}.</p>
+        ) : null}
       </section>
 
       {/* Curated Playlists */}

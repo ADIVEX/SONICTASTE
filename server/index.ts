@@ -611,7 +611,7 @@ app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
 
 // ---------------- INDIAN DISCOVERY: REGIONAL, MOODS & AI ASSISTANT ----------------
 
-app.get('/api/discover/regional', (req, res) => {
+app.get('/api/discover/regional', async (req, res) => {
   const language = typeof req.query.language === 'string' ? req.query.language.trim() : '';
   const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
 
@@ -622,6 +622,14 @@ app.get('/api/discover/regional', (req, res) => {
         .prepare(`${TRACK_SELECT} WHERE LOWER(t.language) = LOWER(?) ORDER BY t.play_count DESC LIMIT 20`)
         .all(language)
     );
+    if (tracks.length < 4) {
+      await syncCatalogueForQuery(`${language} songs`);
+      tracks = hydrateTracks(
+        db
+          .prepare(`${TRACK_SELECT} WHERE LOWER(t.language) = LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) ORDER BY t.play_count DESC LIMIT 20`)
+          .all(language, `%${language}%`)
+      );
+    }
   } else if (category) {
     const likeCat = `%${category}%`;
     tracks = hydrateTracks(
@@ -631,6 +639,16 @@ app.get('/api/discover/regional', (req, res) => {
         )
         .all(likeCat, likeCat)
     );
+    if (tracks.length < 3) {
+      await syncCatalogueForQuery(`${category} music`);
+      tracks = hydrateTracks(
+        db
+          .prepare(
+            `${TRACK_SELECT} WHERE LOWER(t.category) LIKE LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) OR LOWER(t.title) LIKE LOWER(?) ORDER BY t.play_count DESC LIMIT 20`
+          )
+          .all(likeCat, likeCat, likeCat)
+      );
+    }
   } else {
     tracks = hydrateTracks(
       db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY t.play_count DESC LIMIT 24`).all()
@@ -646,16 +664,26 @@ app.get('/api/discover/regional', (req, res) => {
   res.json({ tracks, artists });
 });
 
-app.get('/api/discover/mood', (req, res) => {
+app.get('/api/discover/mood', async (req, res) => {
   const mood = typeof req.query.mood === 'string' ? req.query.mood.trim() : 'Love';
   const likeMood = `%${mood}%`;
-  const tracks = hydrateTracks(
+  let tracks = hydrateTracks(
     db
       .prepare(
         `${TRACK_SELECT} WHERE LOWER(t.mood_tags) LIKE LOWER(?) OR LOWER(t.category) LIKE LOWER(?) ORDER BY RANDOM() LIMIT 16`
       )
       .all(likeMood, likeMood)
   );
+  if (tracks.length < 4) {
+    await syncCatalogueForQuery(`${mood} indian songs`);
+    tracks = hydrateTracks(
+      db
+        .prepare(
+          `${TRACK_SELECT} WHERE LOWER(t.mood_tags) LIKE LOWER(?) OR LOWER(t.category) LIKE LOWER(?) OR LOWER(t.title) LIKE LOWER(?) ORDER BY t.play_count DESC LIMIT 16`
+        )
+        .all(likeMood, likeMood, likeMood)
+    );
+  }
   res.json({ mood, tracks });
 });
 

@@ -411,8 +411,29 @@ export async function handleFallbackRequest<T>(
 
   if (pathname === '/api/discover/mood' && method === 'GET') {
     const mood = (url.searchParams.get('mood') || 'Love').trim();
-    await searchItunesBrowser(`${mood} indian`, store);
-    return { mood, tracks: store.tracks.slice(0, 12) } as T;
+    const moodQueries: Record<string, string> = {
+      Love: 'indian romantic love songs',
+      Heartbreak: 'arijit singh sad heartbreak hindi',
+      Happiness: 'bollywood happy dance party',
+      Motivation: 'punjabi motivation workout',
+      Relaxation: 'indian lofi chill acoustic',
+      'Late Night Vibes': 'ap dhillon late night punjabi',
+      Workout: 'punjabi workout gym bhangra',
+      'Road Trip': 'bollywood road trip highway',
+      'Rainy Day': 'hindi monsoon rain acoustic',
+      Nostalgia: '90s bollywood classic',
+      Celebration: 'bollywood wedding garba party',
+      Spiritual: 'bhajan sufi qawwali devotional indian',
+    };
+    const searchTerm = moodQueries[mood] || `${mood} indian songs`;
+    await searchItunesBrowser(searchTerm, store);
+    const terms = searchTerm.toLowerCase().split(' ');
+    const matched = store.tracks.filter((t) => {
+      const hay = `${t.title} ${t.artistName} ${t.genre} ${(t.moodTags || []).join(' ')} ${t.category || ''}`.toLowerCase();
+      return terms.some((w) => w.length > 3 && hay.includes(w));
+    });
+    const finalTracks = (matched.length > 0 ? matched : store.tracks).slice(0, 12);
+    return { mood, tracks: finalTracks } as T;
   }
 
   if (pathname === '/api/assistant' && method === 'POST') {
