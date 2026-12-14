@@ -368,6 +368,13 @@ export async function syncCatalogueForQuery(term: string): Promise<void> {
           db.prepare(
             'INSERT OR IGNORE INTO track_artists (track_id, artist_id, role) VALUES (?, ?, ?)'
           ).run(trackId, artistId, 'primary');
+
+          // Upgrade any matching 30s iTunes preview for the same song & artist to full-length Audius stream
+          db.prepare(
+            `UPDATE tracks
+             SET external_audio_url = ?, duration = ?, external_provider = 'audius'
+             WHERE artist_id = ? AND LOWER(title) = LOWER(?) AND duration <= 35`
+          ).run(streamUrl, duration, artistId, tr.title);
         }
       } catch {
         // ignore timeout

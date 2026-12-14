@@ -155,6 +155,14 @@ export function TrackRow({
           <Heart className={`w-4 h-4 ${liked ? 'fill-purple-400' : ''}`} />
         </button>
 
+        {track.duration <= 30 && (
+          <span
+            title="30-second preview from Apple Music catalog"
+            className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.06] text-slate-400"
+          >
+            30s
+          </span>
+        )}
         <span className="text-xs text-slate-400 tabular-nums w-10 text-right">
           {formatDuration(track.duration)}
         </span>

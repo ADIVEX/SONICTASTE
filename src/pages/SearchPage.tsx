@@ -51,6 +51,7 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [page, setPage] = useState(1);
+  const [fullOnly, setFullOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -93,10 +94,11 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
   };
 
   const hasFilter = Boolean(query.trim() || selectedGenre);
+  const displayedTracks = fullOnly ? tracks.filter((t) => t.duration > 35) : tracks;
 
   return (
     <div className="px-4 sm:px-6 md:px-8 py-6 space-y-8 max-w-[1440px] mx-auto">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
             Search & Discover
@@ -107,19 +109,32 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
             </p>
           )}
         </div>
-        {hasFilter && (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              onQueryChange('');
-              setSelectedGenre('');
-            }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs text-slate-300 cursor-pointer"
+            onClick={() => setFullOnly((f) => !f)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+              fullOnly
+                ? 'bg-purple-500/20 border-purple-500/40 text-purple-200'
+                : 'bg-[#141422] border-white/[0.08] text-slate-300 hover:text-white'
+            }`}
           >
-            <X className="w-3.5 h-3.5" />
-            Clear
+            {fullOnly ? 'Full Tracks Only: ON' : 'Full Tracks Only'}
           </button>
-        )}
+          {hasFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                onQueryChange('');
+                setSelectedGenre('');
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs text-slate-300 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Genre Browsing */}
@@ -219,24 +234,26 @@ export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps
           {/* Songs */}
           <section>
             <h2 className="font-display text-lg font-bold text-white mb-3">
-              {hasFilter ? `Songs (${results.totalTracks})` : 'Popular Songs'}
+              {hasFilter ? `Songs (${displayedTracks.length}${fullOnly ? ' full' : ` of ${results.totalTracks}`})` : 'Popular Songs'}
             </h2>
-            {tracks.length === 0 ? (
+            {displayedTracks.length === 0 ? (
               <div className="rounded-2xl bg-[#11111d] border border-white/[0.05] p-8 text-center">
                 <Search className="w-8 h-8 text-slate-600 mx-auto mb-2" />
                 <p className="text-sm text-slate-400">
-                  No matching tracks found for &quot;{query || selectedGenre}&quot;.
+                  {fullOnly
+                    ? 'No full-length tracks matched this search. Turn off "Full Tracks Only" to see 30s previews.'
+                    : `No matching tracks found for "${query || selectedGenre}".`}
                 </p>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-[#0e0e18]/90 border border-white/[0.05] p-2 sm:p-3">
-                  {tracks.map((track, idx) => (
+                  {displayedTracks.map((track, idx) => (
                     <TrackRow
                       key={track.id}
                       track={track}
                       index={idx}
-                      queueList={tracks}
+                      queueList={displayedTracks}
                       onNavigateArtist={(id) => onNavigate({ name: 'artist', id })}
                       onNavigateAlbum={(id) => onNavigate({ name: 'album', id })}
                     />
