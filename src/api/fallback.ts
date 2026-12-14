@@ -99,8 +99,9 @@ async function searchItunesBrowser(term: string, store: FallbackStore) {
       const albumId = `it-alb-${item.collectionId || item.trackId}`;
       const trackId = `it-trk-${item.trackId}`;
       const artworkUrl = typeof item.artworkUrl100 === 'string'
-        ? item.artworkUrl100.replace('100x100bb', '600x600bb')
+        ? item.artworkUrl100.replace(/^http:\/\//i, 'https://').replace('100x100bb', '600x600bb')
         : null;
+      const previewAudio = String(item.previewUrl).replace(/^http:\/\//i, 'https://');
       const palette = palettes[Number(item.trackId) % palettes.length];
       const genre = item.primaryGenreName || 'Pop';
       const releaseDate = typeof item.releaseDate === 'string' ? item.releaseDate.slice(0, 10) : '2024-01-01';
@@ -149,10 +150,80 @@ async function searchItunesBrowser(term: string, store: FallbackStore) {
           bpm: 120,
           palette,
           artworkUrl,
-          audioUrl: item.previewUrl,
+          audioUrl: previewAudio,
         });
       }
     }
+
+    // Also query Audius open streaming API for full-length tracks
+    try {
+      const audiusResp = await fetch(
+        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&app_name=SonicWave`,
+        { signal: AbortSignal.timeout(4500) }
+      );
+      if (audiusResp.ok) {
+        const audiusJson = (await audiusResp.json()) as { data?: any[] };
+        for (const tr of (audiusJson.data || []).slice(0, 10)) {
+          if (!tr.id || !tr.title || !tr.user?.name) continue;
+          const artistId = `au-art-${tr.user.id || tr.user.handle}`;
+          const albumId = `au-alb-${tr.id}`;
+          const trackId = `au-trk-${tr.id}`;
+          const art = tr.artwork?.['480x480'] || tr.artwork?.['150x150'] || null;
+          const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(tr.id)}/stream?app_name=SonicWave`;
+          const genre = tr.genre || 'Electronic';
+          const palette = palettes[0];
+          if (!store.artists.some((a) => a.id === artistId)) {
+            store.artists.push({
+              id: artistId,
+              name: tr.user.name,
+              genre,
+              bio: tr.user.bio || `${tr.user.name} on SonicWave.`,
+              monthlyListeners: 100000 + (Number(tr.user.follower_count) || 50000),
+              verified: true,
+              palette,
+              artworkUrl: art,
+            });
+          }
+          if (!store.albums.some((a) => a.id === albumId)) {
+            store.albums.push({
+              id: albumId,
+              title: tr.title,
+              artistId,
+              artistName: tr.user.name,
+              releaseYear: 2025,
+              releaseDate: '2025-01-01',
+              genre,
+              isNewRelease: true,
+              isFeatured: true,
+              palette,
+              artworkUrl: art,
+            });
+          }
+          if (!store.tracks.some((t) => t.id === trackId)) {
+            store.tracks.push({
+              id: trackId,
+              title: tr.title,
+              artistId,
+              artistName: tr.user.name,
+              albumId,
+              albumTitle: tr.title,
+              trackNumber: 1,
+              duration: Math.max(30, Math.round(tr.duration || 180)),
+              genre,
+              playCount: Number(tr.play_count) || 100000,
+              isTrending: true,
+              bpm: 120,
+              palette,
+              artworkUrl: art,
+              audioUrl: streamUrl,
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore Audius timeout
+    }
+
     saveStore(store);
   } catch {
     // ignore network errors

@@ -279,8 +279,9 @@ async function searchItunesAndSync(term: string): Promise<void> {
       const albumId = `it-alb-${item.collectionId || Buffer.from(item.collectionName || item.trackName).toString('hex').slice(0, 10)}`;
       const trackId = `it-trk-${item.trackId}`;
       const artwork = typeof item.artworkUrl100 === 'string'
-        ? item.artworkUrl100.replace('100x100bb', '600x600bb')
+        ? item.artworkUrl100.replace(/^http:\/\//i, 'https://').replace('100x100bb', '600x600bb')
         : null;
+      const previewAudio = String(item.previewUrl).replace(/^http:\/\//i, 'https://');
       const palette = palettes[Number(item.trackId) % palettes.length];
       const genre = item.primaryGenreName || 'Pop';
       const releaseDate = typeof item.releaseDate === 'string' ? item.releaseDate.slice(0, 10) : '2024-01-01';
@@ -317,8 +318,63 @@ async function searchItunesAndSync(term: string): Promise<void> {
         250000 + ((Number(item.trackId) || 100) % 900000),
         palette,
         artwork,
-        item.previewUrl
+        previewAudio
       );
+    }
+
+    // Also query Audius open streaming API for full-length tracks
+    try {
+      const audiusUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&app_name=SonicWave`;
+      const audiusResp = await fetch(audiusUrl, { signal: AbortSignal.timeout(4000) });
+      if (audiusResp.ok) {
+        const audiusJson = (await audiusResp.json()) as { data?: any[] };
+        for (const tr of (audiusJson.data || []).slice(0, 10)) {
+          if (!tr.id || !tr.title || !tr.user?.name) continue;
+          const artistId = `au-art-${tr.user.id || tr.user.handle}`;
+          const albumId = `au-alb-${tr.id}`;
+          const trackId = `au-trk-${tr.id}`;
+          const art = tr.artwork?.['480x480'] || tr.artwork?.['150x150'] || null;
+          const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(tr.id)}/stream?app_name=SonicWave`;
+          const genre = tr.genre || 'Electronic';
+          const palette = palettes[0];
+          const duration = Math.max(30, Math.round(tr.duration || 180));
+
+          upsertArtist.run(
+            artistId,
+            tr.user.name,
+            genre,
+            tr.user.bio || `${tr.user.name} on SonicWave`,
+            100000 + (Number(tr.user.follower_count) || 50000),
+            palette,
+            art
+          );
+          upsertAlbum.run(
+            albumId,
+            tr.title,
+            artistId,
+            2025,
+            '2025-01-01',
+            genre,
+            palette,
+            art
+          );
+          upsertTrack.run(
+            trackId,
+            tr.title,
+            artistId,
+            albumId,
+            1,
+            duration,
+            genre,
+            Number(tr.play_count) || 100000,
+            palette,
+            art,
+            streamUrl
+          );
+        }
+      }
+    } catch {
+      // ignore Audius timeout
     }
   } catch {
     // Graceful fallback to local SQLite catalog if offline

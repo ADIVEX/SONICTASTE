@@ -79,7 +79,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
-    audio.src = currentTrack.audioUrl;
+    const primaryUrl =
+      window.location.protocol === 'https:'
+        ? currentTrack.audioUrl.replace(/^http:\/\//i, 'https://')
+        : currentTrack.audioUrl;
+
+    let triedFallback = false;
+    const onAudioError = () => {
+      if (!triedFallback && !primaryUrl.startsWith('/api/audio/')) {
+        triedFallback = true;
+        audio.src = `/api/audio/${currentTrack.id}`;
+        audio.play().catch(() => setIsPlaying(false));
+      } else {
+        setIsPlaying(false);
+      }
+    };
+
+    audio.addEventListener('error', onAudioError);
+    audio.src = primaryUrl;
     audio.currentTime = 0;
     setCurrentTime(0);
     setDuration(currentTrack.duration);
@@ -102,6 +119,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         album: currentTrack.albumTitle,
       });
     }
+
+    return () => {
+      audio.removeEventListener('error', onAudioError);
+    };
   }, [currentTrack?.id, recordPlay]);
 
   const nextTrack = useCallback(() => {

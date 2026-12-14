@@ -85,14 +85,28 @@ export function TrackRow({
 
       {/* Artwork + Title + Artist */}
       <div className="flex items-center gap-3 min-w-0">
-        <Artwork
-          id={track.albumId}
-          title={track.albumTitle}
-          palette={track.palette}
-          artworkUrl={track.artworkUrl}
-          rounded="md"
-          className="w-10 h-10 shrink-0"
-        />
+        <button
+          type="button"
+          onClick={() => playTrack(track, queueList)}
+          aria-label={isActive && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+          className="relative w-10 h-10 shrink-0 group/art cursor-pointer"
+        >
+          <Artwork
+            id={track.albumId}
+            title={track.albumTitle}
+            palette={track.palette}
+            artworkUrl={track.artworkUrl}
+            rounded="md"
+            className="w-10 h-10"
+          />
+          <div className="absolute inset-0 rounded-md bg-black/50 opacity-0 group-hover/art:opacity-100 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+            {isActive && isPlaying ? (
+              <Pause className="w-4 h-4 fill-white text-white" />
+            ) : (
+              <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+            )}
+          </div>
+        </button>
         <div className="min-w-0">
           <button
             type="button"
