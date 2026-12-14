@@ -1,0 +1,7 @@
+node_modules/
+dist/
+sonicwave.db
+sonicwave.db-*
+.env
+.DS_Store
+*.log
