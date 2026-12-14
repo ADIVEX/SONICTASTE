@@ -1,6 +1,6 @@
 import type { Album, Artist, Playlist, Track, User } from '../types';
 
-const STORE_KEY = 'sonicwave_fallback_store_v3';
+const STORE_KEY = 'sonicwave_fallback_store_v4';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -163,86 +163,7 @@ async function searchItunesBrowser(term: string, store: FallbackStore) {
     // ignore Audius timeout
   }
 
-  // 2. Only fall back to iTunes 30s previews if Audius returned fewer than 3 full-length tracks
-  if (audiusCount >= 3) {
-    saveStore(store);
-    return;
-  }
-
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=15`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!resp.ok) {
-      saveStore(store);
-      return;
-    }
-    const json = (await resp.json()) as { results?: any[] };
-
-    for (const item of json.results || []) {
-      if (!item.trackId || !item.previewUrl || !item.trackName || !item.artistName) continue;
-      const artistId = `it-art-${item.artistId || item.artistName.replace(/\W+/g, '').slice(0, 10)}`;
-      const albumId = `it-alb-${item.collectionId || item.trackId}`;
-      const trackId = `it-trk-${item.trackId}`;
-      const artworkUrl = typeof item.artworkUrl100 === 'string'
-        ? item.artworkUrl100.replace(/^http:\/\//i, 'https://').replace('100x100bb', '600x600bb')
-        : null;
-      const previewAudio = String(item.previewUrl).replace(/^http:\/\//i, 'https://');
-      const palette = palettes[Number(item.trackId) % palettes.length];
-      const genre = item.primaryGenreName || 'Pop';
-      const releaseDate = typeof item.releaseDate === 'string' ? item.releaseDate.slice(0, 10) : '2024-01-01';
-      const releaseYear = Number(releaseDate.slice(0, 4)) || 2024;
-
-      if (!store.artists.some((a) => a.id === artistId)) {
-        store.artists.push({
-          id: artistId,
-          name: item.artistName,
-          genre,
-          bio: `${item.artistName} — streaming live on SonicWave.`,
-          monthlyListeners: 1500000 + (Number(item.artistId || 100) % 4000000),
-          verified: true,
-          palette,
-          artworkUrl,
-        });
-      }
-      if (!store.albums.some((a) => a.id === albumId)) {
-        store.albums.push({
-          id: albumId,
-          title: item.collectionName || item.trackName,
-          artistId,
-          artistName: item.artistName,
-          releaseYear,
-          releaseDate,
-          genre,
-          isNewRelease: releaseYear >= 2025,
-          isFeatured: true,
-          palette,
-          artworkUrl,
-        });
-      }
-      if (!store.tracks.some((t) => t.id === trackId)) {
-        store.tracks.push({
-          id: trackId,
-          title: item.trackName,
-          artistId,
-          artistName: item.artistName,
-          albumId,
-          albumTitle: item.collectionName || item.trackName,
-          trackNumber: item.trackNumber || 1,
-          duration: Math.min(30, Math.max(15, Math.round((item.trackTimeMillis || 30000) / 1000))),
-          genre,
-          playCount: 300000 + (Number(item.trackId) % 900000),
-          isTrending: true,
-          bpm: 120,
-          palette,
-          artworkUrl,
-          audioUrl: previewAudio,
-        });
-      }
-    }
-    saveStore(store);
-  } catch {
-    saveStore(store);
-  }
+  saveStore(store);
 }
 
 function getCurrentUserId(headers: Headers): string | null {

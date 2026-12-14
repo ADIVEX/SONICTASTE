@@ -179,6 +179,8 @@ if (userIdCol && userIdCol.notnull === 1) {
 }
 
 export function seedDatabase() {
+  // Remove any 30-second preview clips so every playable track is full-length
+  db.prepare("DELETE FROM tracks WHERE duration <= 35 OR id LIKE 'it-trk-%'").run();
   seedIndianCatalog(db);
   const existingArtists = db.prepare("SELECT COUNT(*) as count FROM artists WHERE id LIKE 'art-%'").get() as { count: number };
   if (existingArtists.count > 0) return;

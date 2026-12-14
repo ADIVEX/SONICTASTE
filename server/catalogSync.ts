@@ -274,12 +274,12 @@ export async function syncCatalogueForQuery(term: string): Promise<void> {
             if (songsResp && songsResp.ok) {
               const songJson = (await songsResp.json()) as { results?: any[] };
               for (const item of songJson.results || []) {
-                if (item.wrapperType !== 'track') continue;
+                if (item.wrapperType !== 'track' || !item.trackId) continue;
+                // Only register artist alias/artwork from iTunes metadata (do not insert 30s preview audio)
                 const credits = splitArtistCredits(item.artistName || a.artistName);
-                const isMainArtist =
-                  normalizeText(credits.primary) === normalizeText(a.artistName) ||
-                  phoneticKey(credits.primary) === phoneticKey(a.artistName);
-                upsertItunesTrackItem(item, isMainArtist ? canonicalId : undefined);
+                if (credits.primary) {
+                  registerArtistAlias(canonicalId, credits.primary);
+                }
               }
             }
           }
@@ -290,26 +290,7 @@ export async function syncCatalogueForQuery(term: string): Promise<void> {
     })()
   );
 
-  // 2. iTunes India Direct Song Search (catches collaborations & song titles)
-  tasks.push(
-    (async () => {
-      try {
-        const resp = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&media=music&entity=song&country=IN&limit=50`,
-          { signal: AbortSignal.timeout(4500) }
-        );
-        if (!resp.ok) return;
-        const json = (await resp.json()) as { results?: any[] };
-        for (const item of json.results || []) {
-          upsertItunesTrackItem(item);
-        }
-      } catch {
-        // ignore timeout
-      }
-    })()
-  );
-
-  // 3. Audius Open Streaming Search (full-length tracks)
+  // 2. Audius Open Streaming Search (full-length tracks only)
   tasks.push(
     (async () => {
       try {
