@@ -1,3 +1,5 @@
+import { handleFallbackRequest } from './fallback';
+
 const TOKEN_KEY = 'sonicwave_token';
 const CLIENT_ID_KEY = 'sonicwave_client_id';
 
@@ -33,12 +35,28 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, { ...options, headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+  try {
+    const res = await fetch(path, { ...options, headers });
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+
+    // If static host (e.g., Vercel/GitHub Pages/Netlify) returns 404/405 or HTML, use browser engine
+    if (res.status === 404 || res.status === 405 || !isJson) {
+      return await handleFallbackRequest<T>(path, options, headers);
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data as T;
+  } catch (err: any) {
+    // If backend is unreachable (e.g. static preview), fall back to browser engine
+    if (err instanceof TypeError || err?.name === 'TypeError') {
+      return await handleFallbackRequest<T>(path, options, headers);
+    }
+    throw err;
   }
-  return data as T;
 }
 
 export function formatDuration(seconds: number): string {
