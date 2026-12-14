@@ -328,7 +328,7 @@ async function searchItunesAndSync(term: string): Promise<void> {
       const audiusResp = await fetch(audiusUrl, { signal: AbortSignal.timeout(4000) });
       if (audiusResp.ok) {
         const audiusJson = (await audiusResp.json()) as { data?: any[] };
-        for (const tr of (audiusJson.data || []).slice(0, 10)) {
+        for (const tr of (audiusJson.data || []).slice(0, 20)) {
           if (!tr.id || !tr.title || !tr.user?.name) continue;
           const artistId = `au-art-${tr.user.id || tr.user.handle}`;
           const albumId = `au-alb-${tr.id}`;
@@ -563,14 +563,14 @@ app.get('/api/search', async (req, res) => {
   if (genre && !q) {
     tracks = hydrateTracks(
       db
-        .prepare(`${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) ORDER BY t.play_count DESC`)
+        .prepare(`${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`)
         .all(genre)
     );
   } else if (genre && q) {
     tracks = hydrateTracks(
       db
         .prepare(
-          `${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) AND (LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?)) ORDER BY t.play_count DESC`
+          `${TRACK_SELECT} WHERE LOWER(t.genre) = LOWER(?) AND (LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?)) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`
         )
         .all(genre, likePattern, likePattern, likePattern)
     );
@@ -578,7 +578,7 @@ app.get('/api/search', async (req, res) => {
     tracks = hydrateTracks(
       db
         .prepare(
-          `${TRACK_SELECT} WHERE LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) ORDER BY t.play_count DESC`
+          `${TRACK_SELECT} WHERE LOWER(t.title) LIKE LOWER(?) OR LOWER(ar.name) LIKE LOWER(?) OR LOWER(al.title) LIKE LOWER(?) OR LOWER(t.genre) LIKE LOWER(?) ORDER BY (CASE WHEN t.duration > 35 THEN 1 ELSE 0 END) DESC, t.play_count DESC`
         )
         .all(likePattern, likePattern, likePattern, likePattern)
     );

@@ -163,7 +163,7 @@ async function searchItunesBrowser(term: string, store: FallbackStore) {
       );
       if (audiusResp.ok) {
         const audiusJson = (await audiusResp.json()) as { data?: any[] };
-        for (const tr of (audiusJson.data || []).slice(0, 10)) {
+        for (const tr of (audiusJson.data || []).slice(0, 20)) {
           if (!tr.id || !tr.title || !tr.user?.name) continue;
           const artistId = `au-art-${tr.user.id || tr.user.handle}`;
           const albumId = `au-alb-${tr.id}`;
@@ -364,16 +364,23 @@ export async function handleFallbackRequest<T>(
       await searchItunesBrowser(q, store);
     }
     const ql = q.toLowerCase();
-    const tracks = store.tracks.filter((t) => {
-      const matchG = !genre || t.genre.toLowerCase() === genre.toLowerCase();
-      const matchQ =
-        !ql ||
-        t.title.toLowerCase().includes(ql) ||
-        t.artistName.toLowerCase().includes(ql) ||
-        t.albumTitle.toLowerCase().includes(ql) ||
-        t.genre.toLowerCase().includes(ql);
-      return matchG && matchQ;
-    });
+    const tracks = store.tracks
+      .filter((t) => {
+        const matchG = !genre || t.genre.toLowerCase() === genre.toLowerCase();
+        const matchQ =
+          !ql ||
+          t.title.toLowerCase().includes(ql) ||
+          t.artistName.toLowerCase().includes(ql) ||
+          t.albumTitle.toLowerCase().includes(ql) ||
+          t.genre.toLowerCase().includes(ql);
+        return matchG && matchQ;
+      })
+      .sort((a, b) => {
+        const aFull = a.duration > 35 ? 1 : 0;
+        const bFull = b.duration > 35 ? 1 : 0;
+        if (aFull !== bFull) return bFull - aFull;
+        return b.playCount - a.playCount;
+      });
     const artists = ql
       ? store.artists.filter((a) => a.name.toLowerCase().includes(ql) || a.genre.toLowerCase().includes(ql))
       : [];
