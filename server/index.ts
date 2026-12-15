@@ -491,23 +491,23 @@ app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
 
   if (recentlyPlayed.length === 0) {
     const fallbackRecent = db
-      .prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 6`)
+      .prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY t.play_count DESC LIMIT 6`)
       .all();
     recentlyPlayed = hydrateTracks(fallbackRecent);
   }
 
   if (recommendedForYou.length === 0) {
     recommendedForYou = hydrateTracks(
-      db.prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 8`).all()
+      db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY t.play_count DESC LIMIT 8`).all()
     );
   }
 
   const trending = hydrateTracks(
-    db.prepare(`${TRACK_SELECT} WHERE t.is_trending = 1 ORDER BY t.play_count DESC LIMIT 10`).all()
+    db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' AND t.is_trending = 1 ORDER BY t.play_count DESC LIMIT 10`).all()
   );
 
   const popularArtists = hydrateArtists(
-    db.prepare('SELECT * FROM artists ORDER BY monthly_listeners DESC LIMIT 8').all()
+    db.prepare("SELECT * FROM artists WHERE id LIKE 'in-art-%' ORDER BY monthly_listeners DESC LIMIT 8").all()
   );
 
   const recommendedPlaylists = hydratePlaylists(
@@ -533,7 +533,7 @@ app.get('/api/home', optionalAuth, async (req: AuthenticatedRequest, res) => {
   };
 
   const indianTracks = hydrateTracks(
-    db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' OR t.language IS NOT NULL ORDER BY t.play_count DESC`).all()
+    db.prepare(`${TRACK_SELECT} WHERE t.id LIKE 'in-trk-%' ORDER BY t.play_count DESC`).all()
   );
 
   const trendingIndia = rotatePick(

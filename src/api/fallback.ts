@@ -1,6 +1,6 @@
 import type { Album, Artist, Playlist, Track, User } from '../types';
 
-const STORE_KEY = 'sonicwave_fallback_store_v4';
+const STORE_KEY = 'sonicwave_fallback_store_v5';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -41,30 +41,29 @@ function getInitialStore(): FallbackStore {
     users: [
       {
         id: 'usr-demo',
-        name: 'Alex Mercer',
+        name: 'Aarav Sharma',
         email: 'demo@sonicwave.app',
-        avatarSeed: 'AM',
+        avatarSeed: 'AS',
         createdAt: now,
         // sha256('sonicwave123')
         passwordHash: 'b3b4e8d2e2f7f4f4c8d1b5a0c3e7e3c9c3c8d4a3a7b6c5d4e3f2a1b0c9d8e7f6',
       },
     ],
     artists: [
-      { id: 'art-nova-pulse', name: 'Nova Pulse', genre: 'Synthwave', bio: 'Analog-drenched synthwave architect.', monthlyListeners: 4820000, verified: true, palette: ['#8b5cf6', '#3b82f6', '#1e1b4b'] },
-      { id: 'art-kael-vega', name: 'Kael Vega', genre: 'Deep House', bio: 'Berlin melodic house producer.', monthlyListeners: 3640000, verified: true, palette: ['#06b6d4', '#6366f1', '#0f172a'] },
-      { id: 'art-luma-skies', name: 'Luma Skies', genre: 'Lo-Fi Chill', bio: 'Dusty tape loops and Rhodes chords.', monthlyListeners: 2910000, verified: true, palette: ['#a855f7', '#ec4899', '#1f102e'] },
-      { id: 'art-echo-circuit', name: 'Echo Circuit', genre: 'Electronic', bio: 'Precision-engineered future bass.', monthlyListeners: 5190000, verified: true, palette: ['#3b82f6', '#2dd4bf', '#0c192c'] },
+      { id: 'in-art-arijit', name: 'Arijit Singh', genre: 'Bollywood Romantic', bio: 'India’s most-streamed playback voice.', monthlyListeners: 42500000, verified: true, palette: ['#8b5cf6', '#ec4899', '#1a102b'], language: 'Hindi' },
+      { id: 'in-art-shreya', name: 'Shreya Ghoshal', genre: 'Bollywood Melody', bio: 'Iconic pan-Indian playback vocalist.', monthlyListeners: 31200000, verified: true, palette: ['#a855f7', '#3b82f6', '#16112e'], language: 'Hindi' },
+      { id: 'in-art-diljit', name: 'Diljit Dosanjh', genre: 'Punjabi Pop', bio: 'Global Punjabi & Bhangra superstar.', monthlyListeners: 29400000, verified: true, palette: ['#8b5cf6', '#06b6d4', '#0f182a'], language: 'Punjabi' },
+      { id: 'in-art-rahman', name: 'A.R. Rahman', genre: 'Soundtrack & Sufi', bio: 'Oscar-winning Indian composer.', monthlyListeners: 38900000, verified: true, palette: ['#06b6d4', '#8b5cf6', '#0c1829'], language: 'Tamil' },
     ],
     albums: [
-      { id: 'alb-electric-horizon', title: 'Electric Horizon', artistId: 'art-nova-pulse', artistName: 'Nova Pulse', releaseYear: 2026, releaseDate: '2026-11-18', genre: 'Synthwave', isNewRelease: true, isFeatured: true, palette: ['#8b5cf6', '#3b82f6', '#17153b'] },
-      { id: 'alb-submerged-lights', title: 'Submerged Lights', artistId: 'art-kael-vega', artistName: 'Kael Vega', releaseYear: 2026, releaseDate: '2026-12-01', genre: 'Deep House', isNewRelease: true, isFeatured: true, palette: ['#06b6d4', '#4f46e5', '#0b132b'] },
-      { id: 'alb-paper-lanterns', title: 'Paper Lanterns', artistId: 'art-luma-skies', artistName: 'Luma Skies', releaseYear: 2025, releaseDate: '2025-09-12', genre: 'Lo-Fi Chill', isNewRelease: false, isFeatured: true, palette: ['#a855f7', '#ec4899', '#23112e'] },
-      { id: 'alb-kinetic-bloom', title: 'Kinetic Bloom', artistId: 'art-echo-circuit', artistName: 'Echo Circuit', releaseYear: 2026, releaseDate: '2026-11-29', genre: 'Electronic', isNewRelease: true, isFeatured: true, palette: ['#3b82f6', '#10b981', '#0a192f'] },
+      { id: 'in-alb-arijit-soul', title: 'Soulful Echoes', artistId: 'in-art-arijit', artistName: 'Arijit Singh', releaseYear: 2026, releaseDate: '2026-11-10', genre: 'Bollywood Romantic', isNewRelease: true, isFeatured: true, palette: ['#8b5cf6', '#ec4899', '#1a102b'] },
+      { id: 'in-alb-punjabi-wave', title: 'Chandigarh Nights', artistId: 'in-art-diljit', artistName: 'Diljit Dosanjh', releaseYear: 2026, releaseDate: '2026-11-24', genre: 'Punjabi Pop', isNewRelease: true, isFeatured: true, palette: ['#8b5cf6', '#06b6d4', '#0f182a'] },
     ],
     tracks: [],
     playlists: [
-      { id: 'pl-midnight-neon', name: 'Midnight Neon', description: 'High-contrast synthwave anthems.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#8b5cf6', '#3b82f6', '#0f0c29'], createdAt: now },
-      { id: 'pl-deep-focus', name: 'Deep Focus Flow', description: 'Warm lo-fi beats and ambient textures.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#6366f1', '#ec4899', '#19142a'], createdAt: now },
+      { id: 'in-pl-top50', name: 'Top 50 India', description: 'Biggest Bollywood & Punjabi hits.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#8b5cf6', '#ec4899', '#1a102b'], createdAt: now },
+      { id: 'in-pl-romantic', name: 'Hindi Romantic Collection', description: 'Heartfelt Bollywood love songs.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#ec4899', '#8b5cf6', '#1e1024'], createdAt: now },
+      { id: 'in-pl-devotional', name: 'Devotional & Sufi Peace', description: 'Serene Bhajans, Sufi & Qawwali.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#9333ea', '#f59e0b', '#1c1024'], createdAt: now },
     ],
     playlistTracks: {},
     likedTracks: {},

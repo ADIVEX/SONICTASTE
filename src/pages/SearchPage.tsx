@@ -35,14 +35,18 @@ interface SearchPageProps {
 }
 
 const GENRE_GRADIENTS: Record<string, string> = {
-  Synthwave: 'from-purple-600 to-blue-600',
-  'Deep House': 'from-cyan-600 to-indigo-700',
-  'Lo-Fi Chill': 'from-fuchsia-600 to-purple-700',
-  Electronic: 'from-blue-600 to-emerald-600',
-  Ambient: 'from-indigo-600 to-sky-700',
-  'Neo-Soul': 'from-pink-600 to-purple-700',
-  Cyberpunk: 'from-violet-700 to-cyan-600',
-  'Indie Pop': 'from-sky-500 to-purple-600',
+  'Bollywood Romantic': 'from-pink-600 to-purple-700',
+  'Bollywood Hits': 'from-purple-600 to-blue-600',
+  Punjabi: 'from-cyan-600 to-indigo-700',
+  Tamil: 'from-blue-600 to-violet-700',
+  Telugu: 'from-amber-600 to-purple-700',
+  'Hindi Indie': 'from-indigo-600 to-sky-700',
+  'Evergreen Classics': 'from-amber-500 to-rose-600',
+  Qawwali: 'from-violet-700 to-amber-600',
+  Ghazals: 'from-fuchsia-600 to-indigo-700',
+  Bhajans: 'from-orange-500 to-purple-700',
+  Marathi: 'from-orange-600 to-pink-600',
+  Garba: 'from-rose-500 to-purple-600',
 };
 
 export function SearchPage({ query, onQueryChange, onNavigate }: SearchPageProps) {
