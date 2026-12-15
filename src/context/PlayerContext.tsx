@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createBrowserWavUrl } from '../api/browserAudio';
 import { apiFetch } from '../api/client';
 import type { RepeatMode, Track } from '../types';
 
@@ -240,16 +241,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         : currentTrack.audioUrl;
 
     let triedNoCors = false;
-    let triedFallback = false;
+    let triedApiAudio = false;
+    let triedBrowserSynth = false;
     const onAudioError = () => {
       if (!triedNoCors && audio.crossOrigin) {
         triedNoCors = true;
         audio.removeAttribute('crossorigin');
         audio.src = primaryUrl;
         audio.play().catch(() => setIsPlaying(false));
-      } else if (!triedFallback && !primaryUrl.startsWith('/api/audio/')) {
-        triedFallback = true;
+      } else if (!triedApiAudio && !primaryUrl.startsWith('/api/audio/')) {
+        triedApiAudio = true;
         audio.src = `/api/audio/${currentTrack.id}`;
+        audio.play().catch(() => setIsPlaying(false));
+      } else if (!triedBrowserSynth) {
+        triedBrowserSynth = true;
+        audio.removeAttribute('crossorigin');
+        audio.src = createBrowserWavUrl(currentTrack);
         audio.play().catch(() => setIsPlaying(false));
       } else {
         setIsPlaying(false);

@@ -1,6 +1,12 @@
 import type { Album, Artist, Playlist, Track, User } from '../types';
+import {
+  INDIAN_SEED_ALBUMS,
+  INDIAN_SEED_ARTISTS,
+  INDIAN_SEED_PLAYLISTS,
+  INDIAN_SEED_TRACKS,
+} from './indianSeed';
 
-const STORE_KEY = 'sonicwave_fallback_store_v5';
+const STORE_KEY = 'sonicwave_fallback_store_v6';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -49,23 +55,16 @@ function getInitialStore(): FallbackStore {
         passwordHash: 'b3b4e8d2e2f7f4f4c8d1b5a0c3e7e3c9c3c8d4a3a7b6c5d4e3f2a1b0c9d8e7f6',
       },
     ],
-    artists: [
-      { id: 'in-art-arijit', name: 'Arijit Singh', genre: 'Bollywood Romantic', bio: 'India’s most-streamed playback voice.', monthlyListeners: 42500000, verified: true, palette: ['#8b5cf6', '#ec4899', '#1a102b'], language: 'Hindi' },
-      { id: 'in-art-shreya', name: 'Shreya Ghoshal', genre: 'Bollywood Melody', bio: 'Iconic pan-Indian playback vocalist.', monthlyListeners: 31200000, verified: true, palette: ['#a855f7', '#3b82f6', '#16112e'], language: 'Hindi' },
-      { id: 'in-art-diljit', name: 'Diljit Dosanjh', genre: 'Punjabi Pop', bio: 'Global Punjabi & Bhangra superstar.', monthlyListeners: 29400000, verified: true, palette: ['#8b5cf6', '#06b6d4', '#0f182a'], language: 'Punjabi' },
-      { id: 'in-art-rahman', name: 'A.R. Rahman', genre: 'Soundtrack & Sufi', bio: 'Oscar-winning Indian composer.', monthlyListeners: 38900000, verified: true, palette: ['#06b6d4', '#8b5cf6', '#0c1829'], language: 'Tamil' },
-    ],
-    albums: [
-      { id: 'in-alb-arijit-soul', title: 'Soulful Echoes', artistId: 'in-art-arijit', artistName: 'Arijit Singh', releaseYear: 2026, releaseDate: '2026-11-10', genre: 'Bollywood Romantic', isNewRelease: true, isFeatured: true, palette: ['#8b5cf6', '#ec4899', '#1a102b'] },
-      { id: 'in-alb-punjabi-wave', title: 'Chandigarh Nights', artistId: 'in-art-diljit', artistName: 'Diljit Dosanjh', releaseYear: 2026, releaseDate: '2026-11-24', genre: 'Punjabi Pop', isNewRelease: true, isFeatured: true, palette: ['#8b5cf6', '#06b6d4', '#0f182a'] },
-    ],
-    tracks: [],
-    playlists: [
-      { id: 'in-pl-top50', name: 'Top 50 India', description: 'Biggest Bollywood & Punjabi hits.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#8b5cf6', '#ec4899', '#1a102b'], createdAt: now },
-      { id: 'in-pl-romantic', name: 'Hindi Romantic Collection', description: 'Heartfelt Bollywood love songs.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#ec4899', '#8b5cf6', '#1e1024'], createdAt: now },
-      { id: 'in-pl-devotional', name: 'Devotional & Sufi Peace', description: 'Serene Bhajans, Sufi & Qawwali.', ownerId: null, ownerName: 'SonicWave', isSystem: true, trackCount: 0, palette: ['#9333ea', '#f59e0b', '#1c1024'], createdAt: now },
-    ],
-    playlistTracks: {},
+    artists: [...INDIAN_SEED_ARTISTS],
+    albums: [...INDIAN_SEED_ALBUMS],
+    tracks: [...INDIAN_SEED_TRACKS],
+    playlists: [...INDIAN_SEED_PLAYLISTS],
+    playlistTracks: {
+      'in-pl-top50': ['in-trk-01', 'in-trk-11', 'in-trk-12', 'in-trk-13', 'in-trk-14', 'in-trk-04', 'in-trk-16'],
+      'in-pl-90s': ['in-trk-07', 'in-trk-15', 'in-trk-22', 'in-trk-06'],
+      'in-pl-romantic': ['in-trk-01', 'in-trk-03', 'in-trk-06', 'in-trk-09', 'in-trk-10'],
+      'in-pl-devotional': ['in-trk-24', 'in-trk-21', 'in-trk-23', 'in-trk-25'],
+    },
     likedTracks: {},
     savedAlbums: {},
     followedArtists: {},
@@ -279,81 +278,85 @@ export async function handleFallbackRequest<T>(
         }
       : null;
 
-    const pick = (offset: number, count: number) => {
-      if (store.tracks.length === 0) return [];
-      const rotated = [...store.tracks.slice(offset % store.tracks.length), ...store.tracks.slice(0, offset % store.tracks.length)];
-      return rotated.slice(0, count);
+    const dedupeByArtist = (list: Track[], limit: number): Track[] => {
+      const seenArt = new Set<string>();
+      const out: Track[] = [];
+      for (const t of list) {
+        if (seenArt.has(t.artistId)) continue;
+        seenArt.add(t.artistId);
+        out.push(t);
+        if (out.length >= limit) break;
+      }
+      return out.length > 0 ? out : list.slice(0, limit);
     };
 
+    const rotate = (list: Track[]) => {
+      const copy = [...list];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    const indianBase = store.tracks.filter((t) => t.id.startsWith('in-trk-'));
+    const pool = indianBase.length > 0 ? indianBase : store.tracks;
+
     return {
-      recentlyPlayed: recentlyPlayed.length > 0 ? recentlyPlayed : store.tracks.slice(0, 6),
-      recommendedForYou: recommendedForYou.length > 0 ? recommendedForYou : store.tracks.slice(0, 8),
+      recentlyPlayed: recentlyPlayed.length > 0 ? recentlyPlayed : pool.slice(0, 6),
+      recommendedForYou: recommendedForYou.length > 0 ? dedupeByArtist(rotate(pool), 6) : pool.slice(0, 6),
       becauseYouListened,
-      trending: store.tracks.slice(0, 10),
+      trending: dedupeByArtist(pool.filter((t) => t.isTrending), 8),
       popularArtists: store.artists.slice(0, 8),
       recommendedPlaylists: store.playlists.filter((p) => p.isSystem),
       newReleases: store.albums.filter((a) => a.isNewRelease),
       featuredAlbums: store.albums.filter((a) => a.isFeatured),
-      trendingIndia: pick(0, 8),
-      top50India: store.tracks.slice(0, 10),
-      latestBollywood: pick(2, 6),
-      punjabiHits: pick(4, 6),
-      southIndianTrending: pick(6, 6),
-      hindiRomantic: pick(8, 6),
-      bollywood90s: pick(10, 6),
-      nostalgia2000s: pick(12, 6),
-      indieIndia: pick(14, 6),
-      devotionalCollection: pick(16, 6),
-      viralReels: pick(1, 6),
-      oldIsGold: pick(3, 6),
+      trendingIndia: dedupeByArtist(rotate(pool.filter((t) => t.isTrending)), 6),
+      top50India: [...pool].sort((a, b) => b.playCount - a.playCount).slice(0, 10),
+      latestBollywood: dedupeByArtist(rotate(pool.filter((t) => t.language === 'Hindi' && t.era === 'Latest')), 6),
+      punjabiHits: dedupeByArtist(rotate(pool.filter((t) => t.language === 'Punjabi')), 6),
+      southIndianTrending: dedupeByArtist(rotate(pool.filter((t) => ['Tamil', 'Telugu', 'Malayalam', 'Kannada'].includes(t.language || ''))), 6),
+      hindiRomantic: dedupeByArtist(rotate(pool.filter((t) => t.language === 'Hindi' && (t.category === 'Romantic' || (t.moodTags || []).includes('Love')))), 6),
+      bollywood90s: dedupeByArtist(rotate(pool.filter((t) => t.era === '90s')), 6),
+      nostalgia2000s: dedupeByArtist(rotate(pool.filter((t) => t.era === '2000s' || (t.moodTags || []).includes('Nostalgia'))), 6),
+      indieIndia: dedupeByArtist(rotate(pool.filter((t) => t.era === 'Indie' || t.category === 'Hindi Indie')), 6),
+      devotionalCollection: dedupeByArtist(rotate(pool.filter((t) => ['Devotional', 'Sufi & Qawwali', 'Indian Classical', 'Carnatic', 'Ghazals'].includes(t.category || '') || (t.moodTags || []).includes('Spiritual'))), 6),
+      viralReels: dedupeByArtist(rotate(pool.filter((t) => t.isViral)), 6),
+      oldIsGold: dedupeByArtist(rotate(pool.filter((t) => t.era === 'Evergreen')), 6),
     } as T;
   }
 
   // INDIAN REGIONAL & MOOD DISCOVERY + AI ASSISTANT
   if (pathname === '/api/discover/regional' && method === 'GET') {
-    const lang = (url.searchParams.get('language') || '').trim();
-    const cat = (url.searchParams.get('category') || '').trim();
-    const q = lang || cat || 'indian';
-    await searchItunesBrowser(q, store);
-    const ql = q.toLowerCase();
-    const tracks = store.tracks.filter(
-      (t) =>
-        t.title.toLowerCase().includes(ql) ||
-        t.artistName.toLowerCase().includes(ql) ||
-        t.genre.toLowerCase().includes(ql) ||
-        (t.language || '').toLowerCase() === ql
-    );
+    const lang = (url.searchParams.get('language') || '').trim().toLowerCase();
+    const cat = (url.searchParams.get('category') || '').trim().toLowerCase();
+    const tracks = store.tracks.filter((t) => {
+      if (lang) return (t.language || '').toLowerCase() === lang;
+      if (cat) return (t.category || '').toLowerCase().includes(cat) || t.genre.toLowerCase().includes(cat);
+      return true;
+    });
     return {
       tracks: (tracks.length > 0 ? tracks : store.tracks).slice(0, 16),
-      artists: store.artists.slice(0, 8),
+      artists: store.artists.filter((a) => !lang || (a.language || '').toLowerCase() === lang).slice(0, 8),
     } as T;
   }
 
   if (pathname === '/api/discover/mood' && method === 'GET') {
     const mood = (url.searchParams.get('mood') || 'Love').trim();
-    const moodQueries: Record<string, string> = {
-      Love: 'indian romantic love songs',
-      Heartbreak: 'arijit singh sad heartbreak hindi',
-      Happiness: 'bollywood happy dance party',
-      Motivation: 'punjabi motivation workout',
-      Relaxation: 'indian lofi chill acoustic',
-      'Late Night Vibes': 'ap dhillon late night punjabi',
-      Workout: 'punjabi workout gym bhangra',
-      'Road Trip': 'bollywood road trip highway',
-      'Rainy Day': 'hindi monsoon rain acoustic',
-      Nostalgia: '90s bollywood classic',
-      Celebration: 'bollywood wedding garba party',
-      Spiritual: 'bhajan sufi qawwali devotional indian',
-    };
-    const searchTerm = moodQueries[mood] || `${mood} indian songs`;
-    await searchItunesBrowser(searchTerm, store);
-    const terms = searchTerm.toLowerCase().split(' ');
-    const matched = store.tracks.filter((t) => {
-      const hay = `${t.title} ${t.artistName} ${t.genre} ${(t.moodTags || []).join(' ')} ${t.category || ''}`.toLowerCase();
-      return terms.some((w) => w.length > 3 && hay.includes(w));
-    });
-    const finalTracks = (matched.length > 0 ? matched : store.tracks).slice(0, 12);
-    return { mood, tracks: finalTracks } as T;
+    const ml = mood.toLowerCase();
+    const matched = store.tracks.filter(
+      (t) =>
+        (t.moodTags || []).some((m) => m.toLowerCase().includes(ml)) ||
+        (t.category || '').toLowerCase().includes(ml)
+    );
+    const seenArt = new Set<string>();
+    const deduped: Track[] = [];
+    for (const t of matched) {
+      if (seenArt.has(t.artistId)) continue;
+      seenArt.add(t.artistId);
+      deduped.push(t);
+    }
+    return { mood, tracks: (deduped.length > 0 ? deduped : matched).slice(0, 12) } as T;
   }
 
   if (pathname === '/api/assistant' && method === 'POST') {
