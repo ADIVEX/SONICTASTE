@@ -427,47 +427,178 @@ export async function handleFallbackRequest<T>(
     } as T;
   }
 
+function normText(s: string): string {
+  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function phonKey(s: string): string {
+  return normText(s)
+    .replace(/ee|ii/g, 'i')
+    .replace(/oo|uu/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/ph/g, 'f')
+    .replace(/sh/g, 's')
+    .replace(/([a-z0-9])\1+/g, '$1')
+    .replace(/\s+/g, '');
+}
+
+function isSubseq(needle: string, hay: string): boolean {
+  if (!needle || needle.length > hay.length) return false;
+  let i = 0;
+  for (let j = 0; j < hay.length && i < needle.length; j++) {
+    if (needle[i] === hay[j]) i++;
+  }
+  return i === needle.length;
+}
+
+function editDist(a: string, b: string): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+function fuzzyScore(query: string, target: string): number {
+  const q = normText(query);
+  const t = normText(target);
+  if (!q || !t) return 0;
+  if (t === q) return 500;
+  if (t.startsWith(q)) return 450;
+  if (t.includes(q)) return 400;
+  const qp = phonKey(q);
+  const tp = phonKey(t);
+  if (qp.length >= 2 && tp.includes(qp)) return 360;
+  const qTokens = q.split(' ').filter(Boolean);
+  const tTokens = t.split(' ').filter(Boolean);
+  let hits = 0;
+  let sum = 0;
+  for (const qt of qTokens) {
+    const qtp = phonKey(qt);
+    let best = 0;
+    for (const tt of tTokens) {
+      const ttp = phonKey(tt);
+      if (tt.startsWith(qt)) best = Math.max(best, 360);
+      else if (tt.includes(qt) || (qtp.length >= 2 && ttp.includes(qtp))) best = Math.max(best, 330);
+      else if (qt.length >= 3) {
+        const d = Math.min(editDist(qt, tt), qtp.length >= 3 && ttp.length >= 3 ? editDist(qtp, ttp) : 99);
+        if (d <= (qt.length <= 4 ? 1 : 2)) best = Math.max(best, 300 - d * 25);
+      }
+    }
+    if (best > 0) {
+      hits++;
+      sum += best;
+    }
+  }
+  if (hits > 0) return Math.round(sum / qTokens.length);
+  const qc = q.replace(/\s+/g, '');
+  const tc = t.replace(/\s+/g, '');
+  if (qc.length >= 2 && isSubseq(qc, tc)) return 240;
+  return 0;
+}
+
+  // SUGGESTIONS
+  if (pathname === '/api/suggest' && method === 'GET') {
+    const q = (url.searchParams.get('q') || '').trim();
+    if (!q) return { artists: [], tracks: [] } as T;
+    const artists = store.artists
+      .map((a) => ({ a, s: fuzzyScore(q, a.name) }))
+      .filter((x) => x.s >= 220)
+      .sort((x, y) => y.s - x.s)
+      .slice(0, 4)
+      .map((x) => x.a);
+    const tracks = store.tracks
+      .map((t) => ({ t, s: Math.max(fuzzyScore(q, t.title), fuzzyScore(q, t.artistName) - 20) }))
+      .filter((x) => x.s >= 220)
+      .sort((x, y) => y.s - x.s)
+      .slice(0, 6)
+      .map((x) => x.t);
+    return { artists, tracks } as T;
+  }
+
   // SEARCH
   if (pathname === '/api/search' && method === 'GET') {
     const q = (url.searchParams.get('q') || '').trim();
     const genre = (url.searchParams.get('genre') || '').trim();
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+    const limit = Math.min(50, Math.max(10, Number(url.searchParams.get('limit')) || 25));
+
     if (q.length >= 2) {
       await searchItunesBrowser(q, store);
     }
-    const ql = q.toLowerCase();
-    const tracks = store.tracks
-      .filter((t) => {
-        const matchG = !genre || t.genre.toLowerCase() === genre.toLowerCase();
-        const matchQ =
-          !ql ||
-          t.title.toLowerCase().includes(ql) ||
-          t.artistName.toLowerCase().includes(ql) ||
-          t.albumTitle.toLowerCase().includes(ql) ||
-          t.genre.toLowerCase().includes(ql);
-        return matchG && matchQ;
+
+    const scoredTracks = store.tracks
+      .filter((t) => !genre || t.genre.toLowerCase() === genre.toLowerCase())
+      .map((t) => {
+        if (!q) return { t, s: 100 };
+        const s = Math.max(
+          fuzzyScore(q, t.title),
+          fuzzyScore(q, t.artistName) - 10,
+          fuzzyScore(q, t.albumTitle) - 30,
+          fuzzyScore(q, t.language || '') - 40
+        );
+        return { t, s };
       })
+      .filter((x) => !q || x.s >= 220)
       .sort((a, b) => {
-        const aFull = a.duration > 35 ? 1 : 0;
-        const bFull = b.duration > 35 ? 1 : 0;
-        if (aFull !== bFull) return bFull - aFull;
-        return b.playCount - a.playCount;
+        if (b.s !== a.s) return b.s - a.s;
+        const aReal = a.t.audioUrl.startsWith('http') ? 1 : 0;
+        const bReal = b.t.audioUrl.startsWith('http') ? 1 : 0;
+        if (aReal !== bReal) return bReal - aReal;
+        return b.t.playCount - a.t.playCount;
       });
-    const fullTracks = tracks.filter((t) => t.duration > 35);
-    const finalTracks = fullTracks.length > 0 ? fullTracks : tracks;
-    const artists = ql
-      ? store.artists.filter((a) => a.name.toLowerCase().includes(ql) || a.genre.toLowerCase().includes(ql))
+
+    const allMatched = scoredTracks.map((x) => x.t);
+    const start = (page - 1) * limit;
+    const paged = allMatched.slice(start, start + limit);
+
+    const artists = q
+      ? store.artists
+          .map((a) => ({ a, s: Math.max(fuzzyScore(q, a.name), fuzzyScore(q, a.genre) - 50) }))
+          .filter((x) => x.s >= 240)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 12)
+          .map((x) => x.a)
       : [];
-    const albums = ql
-      ? store.albums.filter((a) => a.title.toLowerCase().includes(ql) || a.artistName.toLowerCase().includes(ql))
+    const albums = q
+      ? store.albums
+          .map((al) => ({ al, s: Math.max(fuzzyScore(q, al.title), fuzzyScore(q, al.artistName) - 20) }))
+          .filter((x) => x.s >= 240)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 12)
+          .map((x) => x.al)
       : [];
     const genres = Array.from(new Set(store.tracks.map((t) => t.genre))).slice(0, 12);
+    const topArtist = artists[0]
+      ? {
+          ...artists[0],
+          popularTracks: allMatched.filter((t) => t.artistId === artists[0].id).slice(0, 8),
+          collaborations: [],
+          albums: store.albums.filter((al) => al.artistId === artists[0].id),
+          relatedArtists: [],
+        }
+      : null;
+
     return {
-      tracks: finalTracks.slice(0, 30),
-      artists: artists.slice(0, 12),
-      albums: albums.slice(0, 12),
+      tracks: paged,
+      artists,
+      albums,
       playlists: [],
+      topArtist,
+      totalTracks: allMatched.length,
+      totalResults: allMatched.length + artists.length + albums.length,
+      page,
+      hasMore: start + limit < allMatched.length,
       genres,
-      suggestions: ['The Weeknd', 'Daft Punk', 'Arijit Singh', 'Taylor Swift', 'Synthwave', 'Deep House'],
+      suggestions: ['Talwiinder', 'Arijit Singh', 'Shreya Ghoshal', 'Diljit Dosanjh', 'AP Dhillon', 'Karan Aujla'],
     } as T;
   }
 

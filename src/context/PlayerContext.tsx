@@ -241,10 +241,50 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         : currentTrack.audioUrl;
 
     let triedNoCors = false;
+    let triedAudiusResolve = false;
     let triedApiAudio = false;
     let triedBrowserSynth = false;
+
+    const tryAudiusOrSynth = async () => {
+      if (!triedAudiusResolve) {
+        triedAudiusResolve = true;
+        try {
+          const cleanTitle = currentTrack.title.replace(/\([^)]*\)/g, '').trim();
+          const resp = await fetch(
+            `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(`${cleanTitle} ${currentTrack.artistName}`)}&app_name=SonicWave`,
+            { signal: AbortSignal.timeout(3000) }
+          );
+          if (resp.ok) {
+            const json = (await resp.json()) as { data?: any[] };
+            const match = (json.data || []).find(
+              (tr) => tr.id && tr.duration > 35 && (tr.stream?.url || tr.is_streamable)
+            );
+            if (match) {
+              const streamUrl =
+                match.stream?.url ||
+                `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(match.id)}/stream?app_name=SonicWave`;
+              audio.crossOrigin = 'anonymous';
+              audio.src = streamUrl;
+              audio.play().catch(() => setIsPlaying(false));
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (!triedBrowserSynth) {
+        triedBrowserSynth = true;
+        audio.removeAttribute('crossorigin');
+        audio.src = createBrowserWavUrl(currentTrack);
+        audio.play().catch(() => setIsPlaying(false));
+      } else {
+        setIsPlaying(false);
+      }
+    };
+
     const onAudioError = () => {
-      if (!triedNoCors && audio.crossOrigin) {
+      if (!triedNoCors && audio.crossOrigin && !primaryUrl.startsWith('/api/audio/')) {
         triedNoCors = true;
         audio.removeAttribute('crossorigin');
         audio.src = primaryUrl;
@@ -253,13 +293,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         triedApiAudio = true;
         audio.src = `/api/audio/${currentTrack.id}`;
         audio.play().catch(() => setIsPlaying(false));
-      } else if (!triedBrowserSynth) {
-        triedBrowserSynth = true;
-        audio.removeAttribute('crossorigin');
-        audio.src = createBrowserWavUrl(currentTrack);
-        audio.play().catch(() => setIsPlaying(false));
       } else {
-        setIsPlaying(false);
+        void tryAudiusOrSynth();
       }
     };
 

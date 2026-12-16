@@ -214,14 +214,53 @@ app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
 
 // ---------------- AUDIO STREAMING ----------------
 
-app.get('/api/audio/:trackId', (req, res) => {
+app.get('/api/audio/:trackId', async (req, res) => {
   const track = db
-    .prepare('SELECT id, duration, bpm, musical_key, mood FROM tracks WHERE id = ?')
-    .get(req.params.trackId) as AudioTrackSpec | undefined;
+    .prepare(
+      `SELECT t.id, t.title, t.duration, t.bpm, t.musical_key, t.mood, t.external_audio_url, ar.name AS artist_name
+       FROM tracks t
+       JOIN artists ar ON ar.id = t.artist_id
+       WHERE t.id = ?`
+    )
+    .get(req.params.trackId) as (AudioTrackSpec & {
+      title: string;
+      artist_name: string;
+      external_audio_url?: string | null;
+    }) | undefined;
 
   if (!track) {
     res.status(404).json({ error: 'Track not found' });
     return;
+  }
+
+  if (track.external_audio_url) {
+    res.redirect(302, track.external_audio_url);
+    return;
+  }
+
+  // Try resolving a real recorded full-length stream from Audius for seeded tracks
+  try {
+    const cleanTitle = track.title.replace(/\([^)]*\)/g, '').trim();
+    const audiusResp = await fetch(
+      `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(`${cleanTitle} ${track.artist_name}`)}&app_name=SonicWave`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (audiusResp.ok) {
+      const json = (await audiusResp.json()) as { data?: any[] };
+      const match = (json.data || []).find(
+        (tr) => tr.id && tr.duration > 35 && (tr.stream?.url || tr.is_streamable)
+      );
+      if (match) {
+        const streamUrl =
+          match.stream?.url ||
+          `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(match.id)}/stream?app_name=SonicWave`;
+        db.prepare('UPDATE tracks SET external_audio_url = ? WHERE id = ?').run(streamUrl, track.id);
+        res.redirect(302, streamUrl);
+        return;
+      }
+    }
+  } catch {
+    // Fall back to synthesized WAV if offline
   }
 
   const wavBuffer = generateTrackWav(track);
@@ -845,7 +884,7 @@ app.post('/api/assistant', optionalAuth, async (req: AuthenticatedRequest, res) 
 
 app.get('/api/suggest', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (q.length < 2) {
+  if (q.length < 1) {
     res.json({ artists: [], tracks: [] });
     return;
   }
@@ -876,10 +915,10 @@ app.get('/api/suggest', (req, res) => {
     .prepare(`${TRACK_SELECT} ORDER BY t.play_count DESC LIMIT 250`)
     .all() as any[];
   const matchedTracks = candidateTracks
-    .map((t) => ({ row: t, score: scoreTextMatch(q, t.title) }))
-    .filter((x) => x.score >= 320)
+    .map((t) => ({ row: t, score: Math.max(scoreTextMatch(q, t.title), scoreTextMatch(q, t.artist_name) - 30) }))
+    .filter((x) => x.score >= 220)
     .sort((a, b) => b.score - a.score || b.row.play_count - a.row.play_count)
-    .slice(0, 5)
+    .slice(0, 6)
     .map((x) => hydrateTracks([x.row])[0]);
 
   res.json({ artists: matchedArtists, tracks: matchedTracks });
@@ -1018,8 +1057,9 @@ app.get('/api/search', async (req, res) => {
         score = linkInfo.artistScore + (linkInfo.role === 'primary' ? 180 : 120); // Collaborations
       } else {
         const titleScore = scoreTextMatch(q, t.title);
+        const artistTextScore = scoreTextMatch(q, t.artist_name);
         const albumScore = scoreTextMatch(q, t.album_title);
-        score = Math.max(titleScore, albumScore > 0 ? albumScore - 40 : 0);
+        score = Math.max(titleScore, artistTextScore > 0 ? artistTextScore - 20 : 0, albumScore > 0 ? albumScore - 40 : 0);
       }
 
       // Filter by genre if selected
@@ -1028,9 +1068,12 @@ app.get('/api/search', async (req, res) => {
       }
       return { row: t, score };
     })
-    .filter((x) => x.score >= 320)
+    .filter((x) => x.score >= 220)
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
+      const aReal = a.row.external_audio_url ? 1 : 0;
+      const bReal = b.row.external_audio_url ? 1 : 0;
+      if (aReal !== bReal) return bReal - aReal;
       const aFull = a.row.duration > 35 ? 1 : 0;
       const bFull = b.row.duration > 35 ? 1 : 0;
       if (aFull !== bFull) return bFull - aFull;

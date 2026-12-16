@@ -144,6 +144,15 @@ export function scoreArtistMatch(
   return best;
 }
 
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (!needle || needle.length > haystack.length) return false;
+  let i = 0;
+  for (let j = 0; j < haystack.length && i < needle.length; j++) {
+    if (needle[i] === haystack[j]) i++;
+  }
+  return i === needle.length;
+}
+
 export function scoreTextMatch(query: string, text: string): number {
   const qNorm = normalizeText(query);
   const qPhon = phoneticKey(query);
@@ -152,8 +161,55 @@ export function scoreTextMatch(query: string, text: string): number {
   if (!qNorm || !tNorm) return 0;
 
   if (tNorm === qNorm) return 500;
-  if (tNorm.startsWith(qNorm)) return 420;
-  if (tNorm.includes(qNorm)) return 360;
-  if (qPhon.length >= 4 && tPhon.includes(qPhon)) return 320;
+  if (tNorm.startsWith(qNorm)) return 450;
+  if (tNorm.includes(qNorm)) return 400;
+  if (qPhon.length >= 2 && tPhon.includes(qPhon)) return 360;
+
+  // Token-level fuzzy & typo-tolerant matching
+  const qTokens = qNorm.split(' ').filter(Boolean);
+  const tTokens = tNorm.split(' ').filter(Boolean);
+  let tokenHits = 0;
+  let tokenScore = 0;
+
+  for (const qt of qTokens) {
+    const qtPhon = phoneticKey(qt);
+    let bestForToken = 0;
+    for (const tt of tTokens) {
+      const ttPhon = phoneticKey(tt);
+      if (tt.startsWith(qt)) {
+        bestForToken = Math.max(bestForToken, 360);
+      } else if (tt.includes(qt) || (qtPhon.length >= 2 && ttPhon.includes(qtPhon))) {
+        bestForToken = Math.max(bestForToken, 330);
+      } else if (qt.length >= 3) {
+        const maxDist = qt.length <= 4 ? 1 : 2;
+        const d = Math.min(
+          levenshtein(qt, tt),
+          qtPhon.length >= 3 && ttPhon.length >= 3 ? levenshtein(qtPhon, ttPhon) : 99
+        );
+        if (d <= maxDist) {
+          bestForToken = Math.max(bestForToken, 310 - d * 25);
+        }
+      }
+    }
+    if (bestForToken > 0) {
+      tokenHits++;
+      tokenScore += bestForToken;
+    }
+  }
+
+  if (tokenHits > 0) {
+    return Math.round(tokenScore / qTokens.length);
+  }
+
+  // Whole-string Levenshtein or ordered character subsequence (e.g. "ksrya" -> "kesariya")
+  const qCompact = qNorm.replace(/\s+/g, '');
+  const tCompact = tNorm.replace(/\s+/g, '');
+  if (qCompact.length >= 2 && tCompact.length <= qCompact.length * 3 && isSubsequence(qCompact, tCompact)) {
+    return tCompact.startsWith(qCompact[0]) ? 280 : 240;
+  }
+  if (qCompact.length >= 4 && levenshtein(qCompact, tCompact.slice(0, qCompact.length + 2)) <= 2) {
+    return 260;
+  }
+
   return 0;
 }

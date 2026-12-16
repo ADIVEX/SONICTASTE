@@ -36,7 +36,7 @@ export function TopBar({
 
   useEffect(() => {
     const q = searchQuery.trim();
-    if (q.length < 2) {
+    if (q.length < 1) {
       setSuggestArtists([]);
       setSuggestTracks([]);
       return;
