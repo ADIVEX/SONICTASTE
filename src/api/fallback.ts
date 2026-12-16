@@ -7,6 +7,7 @@ import {
 } from './indianSeed';
 
 const STORE_KEY = 'sonicwave_fallback_store_v6';
+const USERS_KEY = 'sonicwave_users_v1';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -33,28 +34,69 @@ async function sha256(text: string): Promise<string> {
     .join('');
 }
 
+function collectPersistedUsers(): StoredUser[] {
+  const map = new Map<string, StoredUser>();
+  const keys = [
+    USERS_KEY,
+    'sonicwave_fallback_store_v6',
+    'sonicwave_fallback_store_v5',
+    'sonicwave_fallback_store_v4',
+    'sonicwave_fallback_store_v3',
+    'sonicwave_fallback_store_v2',
+    'sonicwave_fallback_store_v1',
+  ];
+  for (const k of keys) {
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const list: StoredUser[] = Array.isArray(parsed) ? parsed : parsed?.users || [];
+      for (const u of list) {
+        if (u?.email && !map.has(u.email.toLowerCase())) {
+          map.set(u.email.toLowerCase(), u);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(map.values());
+}
+
 function getInitialStore(): FallbackStore {
+  const persistedUsers = collectPersistedUsers();
   const raw = localStorage.getItem(STORE_KEY);
   if (raw) {
     try {
-      return JSON.parse(raw) as FallbackStore;
+      const parsed = JSON.parse(raw) as FallbackStore;
+      if (persistedUsers.length > 0) {
+        const existingEmails = new Set(parsed.users.map((u) => u.email.toLowerCase()));
+        for (const pu of persistedUsers) {
+          if (!existingEmails.has(pu.email.toLowerCase())) {
+            parsed.users.push(pu);
+          }
+        }
+      }
+      return parsed;
     } catch {
       // reset below
     }
   }
   const now = new Date().toISOString();
+  const demoUser: StoredUser = {
+    id: 'usr-demo',
+    name: 'Aarav Sharma',
+    email: 'demo@sonicwave.app',
+    avatarSeed: 'AS',
+    createdAt: now,
+    passwordHash: 'b3b4e8d2e2f7f4f4c8d1b5a0c3e7e3c9c3c8d4a3a7b6c5d4e3f2a1b0c9d8e7f6',
+  };
+  const users = persistedUsers.some((u) => u.email === 'demo@sonicwave.app')
+    ? persistedUsers
+    : [demoUser, ...persistedUsers];
+
   const initial: FallbackStore = {
-    users: [
-      {
-        id: 'usr-demo',
-        name: 'Aarav Sharma',
-        email: 'demo@sonicwave.app',
-        avatarSeed: 'AS',
-        createdAt: now,
-        // sha256('sonicwave123')
-        passwordHash: 'b3b4e8d2e2f7f4f4c8d1b5a0c3e7e3c9c3c8d4a3a7b6c5d4e3f2a1b0c9d8e7f6',
-      },
-    ],
+    users,
     artists: [...INDIAN_SEED_ARTISTS],
     albums: [...INDIAN_SEED_ALBUMS],
     tracks: [...INDIAN_SEED_TRACKS],
@@ -76,6 +118,7 @@ function getInitialStore(): FallbackStore {
 
 function saveStore(store: FallbackStore) {
   localStorage.setItem(STORE_KEY, JSON.stringify(store));
+  localStorage.setItem(USERS_KEY, JSON.stringify(store.users));
 }
 
 async function searchItunesBrowser(term: string, store: FallbackStore) {
